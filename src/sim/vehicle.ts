@@ -8,8 +8,11 @@ export interface VehicleProfile {
   width: number      // m, lateral
   height: number     // m
   wheelbase: number  // m, front axle to rear axle
+  frontOverhang: number
+  rearOverhang: number
   frontTrack: number // m, wheel spacing front
   rearTrack: number  // m, wheel spacing rear
+  trackWidth: number
   wheelRadius: number // m
   wheelWidth: number  // m
   mass: number       // kg
@@ -17,6 +20,9 @@ export interface VehicleProfile {
   maxReverseKmh: number
   maxSteeringAngleDeg: number
   steeringWheelRatio: number // steering-wheel rotation / road-wheel rotation
+  turningRadius: number
+  driverSeatPosition: { x: number; y: number; z: number }
+  steeringWheelPosition: { x: number; y: number; z: number }
   color: string      // primary body colour
   accentColor: string
 }
@@ -29,8 +35,11 @@ export const TATA_ALTROZ: VehicleProfile = {
   width: 1.74,
   height: 1.553,
   wheelbase: 2.45,
+  frontOverhang: 0.78,
+  rearOverhang: 0.763,
   frontTrack: 1.50,
   rearTrack: 1.50,
+  trackWidth: 1.50,
   wheelRadius: 0.30,
   wheelWidth: 0.22,
   mass: 1045,
@@ -38,12 +47,25 @@ export const TATA_ALTROZ: VehicleProfile = {
   maxReverseKmh: 25,
   maxSteeringAngleDeg: 35,
   steeringWheelRatio: 10,
+  turningRadius: 4.9,
+  driverSeatPosition: { x: 0.30, y: 1.30, z: 0.45 },
+  steeringWheelPosition: { x: 0.30, y: 1.20, z: -0.18 },
   color: '#e8452f',
   accentColor: '#1a2028',
 }
 
+export const VEHICLE_PROFILES = {
+  hatchback: TATA_ALTROZ,
+} as const
+
+export type VehicleId = keyof typeof VEHICLE_PROFILES
+export const DEFAULT_VEHICLE_ID: VehicleId = 'hatchback'
+export function getVehicleProfile(id: VehicleId = DEFAULT_VEHICLE_ID): VehicleProfile {
+  return VEHICLE_PROFILES[id]
+}
+
 // Kept for backward compat / fallback.
-export const INDIAN_HATCHBACK: VehicleProfile = TATA_ALTROZ
+export const INDIAN_HATCHBACK: VehicleProfile = getVehicleProfile()
 
 export type Gear = 'P' | 'R' | 'N' | 'D'
 

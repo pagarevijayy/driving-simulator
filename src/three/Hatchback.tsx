@@ -271,14 +271,14 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
       <Indicator x={bodyWid * 0.44} z={bodyLen / 2 - 0.08} color="#f0a800" />
 
       {/* Driver seat — on the RIGHT (positive X) side, RHD */}
-      <DriverSeat x={-bodyWid * 0.22} />
+      <DriverSeat x={-profile.driverSeatPosition.x} />
       {/* Passenger seat — LEFT */}
-      <DriverSeat x={bodyWid * 0.22} />
+      <DriverSeat x={profile.driverSeatPosition.x} />
 
       {/* Steering wheel — visible only inside the cockpit. */}
       <group
         ref={steerWheel}
-        position={[-bodyWid * 0.22, wheelRadius + 0.9, bodyLen * 0.18]}
+        position={[-profile.steeringWheelPosition.x, profile.steeringWheelPosition.y, -profile.steeringWheelPosition.z]}
       >
         <mesh>
           <torusGeometry args={[0.18, 0.025, 10, 28]} />
@@ -370,7 +370,7 @@ function createBodyShellGeometry(width: number, length: number, height: number):
 function ackermannSteering(angle: number, profile: VehicleProfile): { left: number; right: number } {
   if (Math.abs(angle) < 1e-6) return { left: 0, right: 0 }
   const tangent = Math.tan(Math.abs(angle))
-  const halfTrack = profile.frontTrack / 2
+  const halfTrack = profile.trackWidth / 2
   const inner = Math.atan2(profile.wheelbase * tangent, profile.wheelbase - halfTrack * tangent)
   const outer = Math.atan2(profile.wheelbase * tangent, profile.wheelbase + halfTrack * tangent)
   const sign = Math.sign(angle)
@@ -457,6 +457,7 @@ function vehiclePoint(
 }
 
 function DriverSeat({ x }: { x: number }) {
+  const camera = useUI((state) => state.camera)
   return (
     <group position={[x, 0.75, 0.05]}>
       {/* Seat base */}
@@ -465,10 +466,12 @@ function DriverSeat({ x }: { x: number }) {
         <meshStandardMaterial color="#1a1a1e" roughness={0.85} />
       </mesh>
       {/* Seat back */}
-      <mesh position={[0, 0.3, -0.22]} castShadow>
-        <boxGeometry args={[0.4, 0.55, 0.08]} />
-        <meshStandardMaterial color="#2a2a30" roughness={0.85} />
-      </mesh>
+      {camera !== 'driver' && (
+        <mesh position={[0, 0.3, -0.22]} castShadow>
+          <boxGeometry args={[0.4, 0.55, 0.08]} />
+          <meshStandardMaterial color="#2a2a30" roughness={0.85} />
+        </mesh>
+      )}
     </group>
   )
 }

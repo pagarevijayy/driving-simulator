@@ -1,6 +1,6 @@
 // Simulator UI: Canvas + HUD overlay + controls hint + reset/camera buttons.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Scene } from '../three/Scene'
 import { useKeyboardControls } from './useKeyboardControls'
 import { input, requestGearChange, useUI, sim } from '../sim/store'
@@ -9,6 +9,7 @@ import { OnboardingOverlay } from './OnboardingOverlay'
 import type { CoachingInstruction } from '../drills/DrivingDrill'
 import { getActiveDrill } from '../sim/SimulationLoop'
 import { loadAttempts, saveAttempt, type AttemptRecord } from '../drills/attemptHistory'
+import { INDIAN_HATCHBACK } from '../sim/vehicle'
 
 interface Props {
   onExit: () => void
@@ -145,6 +146,8 @@ export default function Simulator({ onExit }: Props) {
         )}
       </div>
 
+      <SteeringWheelControl />
+
       {mode === 'practice' && (
         <div className="pointer-events-none absolute bottom-44 left-3 right-3 flex flex-wrap gap-1.5 text-white sm:bottom-28 sm:left-4 sm:right-auto sm:gap-2">
           <Metric label="Contacts" value={String(collisionCount)} />
@@ -233,10 +236,6 @@ function TouchControls() {
   const buttonClass = 'touch-none select-none rounded-lg border border-white/20 bg-black/65 font-semibold text-white shadow-lg backdrop-blur active:bg-emerald-400 active:text-slate-950'
   return (
     <>
-      <div className="pointer-events-auto fixed bottom-4 left-4 z-20 flex gap-2 sm:hidden">
-        <button aria-label="Steer left" className={`${buttonClass} h-14 w-14 text-xl`} {...holdProps('left')}>←</button>
-        <button aria-label="Steer right" className={`${buttonClass} h-14 w-14 text-xl`} {...holdProps('right')}>→</button>
-      </div>
       <div className="pointer-events-none fixed bottom-28 left-1/2 z-20 -translate-x-1/2 rounded-md bg-black/65 px-2 py-1 font-mono text-xs text-white sm:hidden">
         {speed.toFixed(0)} km/h · {steering.toFixed(0)}°
       </div>
@@ -262,6 +261,53 @@ function TouchControls() {
         ))}
       </div>
     </>
+  )
+}
+
+function SteeringWheelControl() {
+  const steeringDeg = useUI((state) => state.steeringDeg)
+  const drag = useRef<{ startX: number; startSteer: number } | null>(null)
+  const wheelRotation = (steeringDeg * Math.PI / 180) * INDIAN_HATCHBACK.steeringWheelRatio
+
+  const updateFromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return
+    const delta = (event.clientX - drag.current.startX) / 86
+    input.touch.steer = Math.max(-1, Math.min(1, drag.current.startSteer + delta))
+  }
+
+  const endDrag = () => {
+    drag.current = null
+    input.touch.steer = 0
+  }
+
+  return (
+    <div className="pointer-events-auto absolute bottom-24 left-4 z-20 flex flex-col items-center select-none sm:bottom-24">
+      <div
+        role="slider"
+        aria-label="Steering wheel"
+        aria-valuemin={-35}
+        aria-valuemax={35}
+        aria-valuenow={Math.round(steeringDeg)}
+        tabIndex={0}
+        onPointerDown={(event) => {
+          event.preventDefault()
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { startX: event.clientX, startSteer: input.touch.steer }
+        }}
+        onPointerMove={updateFromPointer}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+        className="relative h-[5.6rem] w-[5.6rem] touch-none rounded-full border-[0.55rem] border-slate-950/95 bg-slate-800/90 shadow-xl shadow-black/40 backdrop-blur"
+        style={{ transform: `rotate(${wheelRotation}rad)` }}
+      >
+        <span className="absolute left-1/2 top-1/2 h-1/2 w-1 -translate-x-1/2 -translate-y-full rounded-full bg-slate-300/80" />
+        <span className="absolute left-1/2 top-1/2 h-1/2 w-1 -translate-x-1/2 -translate-y-full rotate-[120deg] rounded-full bg-slate-300/80" />
+        <span className="absolute left-1/2 top-1/2 h-1/2 w-1 -translate-x-1/2 -translate-y-full -rotate-[120deg] rounded-full bg-slate-300/80" />
+        <span className="absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-slate-200/80 bg-slate-950" />
+      </div>
+      <span className="mt-1 rounded bg-black/65 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white/80">Steer</span>
+    </div>
   )
 }
 

@@ -18,16 +18,16 @@ export function FollowCamera() {
 
     if (mode === 'driver') {
       const perspective = camera as THREE.PerspectiveCamera
-      if (perspective.fov !== 76) {
-        perspective.fov = 76
+      if (perspective.fov !== 68) {
+        perspective.fov = 68
         perspective.updateProjectionMatrix()
       }
-      const driverX = INDIAN_HATCHBACK.width * 0.14
-      const eyeY = INDIAN_HATCHBACK.height * 0.98
+      const driverX = INDIAN_HATCHBACK.driverSeatPosition.x
+      const eyeY = INDIAN_HATCHBACK.driverSeatPosition.y + 0.28
       // Sit behind the steering wheel, with the wheel/dash in the lower view
       // and the forward sightline clear through the windshield.
-      desired.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY, 0.55))
-      lookAt.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY - 0.12, -INDIAN_HATCHBACK.length * 3))
+      desired.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY, INDIAN_HATCHBACK.driverSeatPosition.z))
+      lookAt.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY - 0.18, -INDIAN_HATCHBACK.length * 3))
       camera.position.lerp(desired.current, 1 - Math.pow(0.001, Math.min(dt, 0.1)))
       camera.up.set(0, 1, 0)
       camera.lookAt(lookAt.current)

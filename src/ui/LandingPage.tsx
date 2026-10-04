@@ -41,6 +41,10 @@ export default function LandingPage({ onStart }: Props) {
             >
               Start Practicing →
             </button>
+            <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/75">
+              <div className="text-[10px] uppercase tracking-wide text-white/40">Vehicle</div>
+              <div className="font-semibold text-white">Compact RHD hatchback</div>
+            </div>
           </div>
           <p className="mt-4 text-xs text-white/40">
             Practice and exam modes · WASD / Arrows · R reverse · T reset · C views

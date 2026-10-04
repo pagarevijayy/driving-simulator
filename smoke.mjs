@@ -382,7 +382,7 @@ try {
       'button[aria-label="Finish manoeuvre"]',
       'button[aria-label^="Camera:"]',
       'button[aria-label="Reset attempt"]',
-      'button[aria-label="Steer left"]',
+      '[role="slider"][aria-label="Steering wheel"]',
       'button[aria-label="Accelerate"]',
       'button[aria-label="Brake"]',
       'button[aria-label="Select gear D"]',
@@ -398,6 +398,17 @@ try {
   if (mobileBounds.some((bounds) => bounds.missing || bounds.right > 391 || bounds.bottom > 845)) {
     throw new Error(`Mobile controls are clipped: ${JSON.stringify(mobileBounds)}`)
   }
+  const steeringWheelRect = await page.$eval('[role="slider"][aria-label="Steering wheel"]', (element) => {
+    const rect = element.getBoundingClientRect()
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+  })
+  await page.mouse.move(steeringWheelRect.x, steeringWheelRect.y)
+  await page.mouse.down()
+  await page.mouse.move(steeringWheelRect.x + 45, steeringWheelRect.y, { steps: 5 })
+  await new Promise((r) => setTimeout(r, 350))
+  const draggedSteering = Number(await page.$eval('[role="slider"][aria-label="Steering wheel"]', (element) => element.getAttribute('aria-valuenow')))
+  await page.mouse.up()
+  if (draggedSteering <= 0) throw new Error(`Steering wheel drag did not produce a positive steering angle: ${draggedSteering}`)
   await page.keyboard.press('KeyT')
   await new Promise((r) => setTimeout(r, 350))
   const mobileDrill = await page.$eval('select[aria-label="Choose driving drill"]', (element) => element.value)

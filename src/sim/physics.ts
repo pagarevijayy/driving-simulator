@@ -4,7 +4,10 @@
 
 import type { VehicleProfile, VehicleState, Gear } from './vehicle'
 
-const MAX_STEERING_RATE = 3.2        // rad/s
+export const STEERING_CONFIG = {
+  maxRateRadPerSecond: 3.2,
+  responseCurve: 1.25,
+} as const
 const MAX_ACCEL = 6.5                // m/s^2
 const MAX_BRAKE_DECEL = 10.0         // m/s^2
 const MAX_REVERSE_ACCEL = 3.0        // m/s^2
@@ -29,9 +32,11 @@ export function stepVehicle(
 
   // --- Steering interpolation toward target ---
   const maxSteer = (profile.maxSteeringAngleDeg * Math.PI) / 180
-  const steerTarget = clamp(input.steer, -1, 1) * maxSteer
+  const steerInput = clamp(input.steer, -1, 1)
+  const shapedInput = Math.sign(steerInput) * Math.pow(Math.abs(steerInput), STEERING_CONFIG.responseCurve)
+  const steerTarget = shapedInput * maxSteer
   const steerDelta = steerTarget - state.steeringAngle
-  const steerMaxStep = MAX_STEERING_RATE * dt
+  const steerMaxStep = STEERING_CONFIG.maxRateRadPerSecond * dt
   const steeringAngle =
     Math.abs(steerDelta) <= steerMaxStep
       ? steerTarget
