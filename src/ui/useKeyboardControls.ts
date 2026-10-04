@@ -1,5 +1,5 @@
 // Keyboard input handler. Mounted once in the Simulator component.
-// WASD + Arrows for driving; Space = brake; R = reset; C = camera.
+// WASD + Arrows for driving; R = Reverse; T = reset; C = camera.
 // Numbers 1-4 set gear: 1=P, 2=R, 3=N, 4=D (P=1..D=4 mapping for easy reach).
 
 import { useEffect } from 'react'
@@ -13,7 +13,7 @@ export function useKeyboardControls(): void {
       const handled = [
         'KeyW', 'KeyA', 'KeyS', 'KeyD',
         'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-        'Space', 'KeyR', 'KeyC',
+        'Space', 'KeyR', 'KeyT', 'KeyC',
         'Digit1', 'Digit2', 'Digit3', 'Digit4',
       ].includes(code)
       if (!handled) return
@@ -27,9 +27,10 @@ export function useKeyboardControls(): void {
       if (code === 'Digit2') { setGear('R'); recomputeAnalogAfterGearChange() }
       if (code === 'Digit3') { setGear('N'); recomputeAnalogAfterGearChange() }
       if (code === 'Digit4') { setGear('D'); recomputeAnalogAfterGearChange() }
+      if (code === 'KeyR') { setGear('R'); recomputeAnalogAfterGearChange() }
 
       // Instant actions
-      if (code === 'KeyR') useUI.getState().requestReset()
+      if (code === 'KeyT') useUI.getState().requestReset()
       if (code === 'KeyC') useUI.getState().cycleCamera()
 
       recomputeAnalog()

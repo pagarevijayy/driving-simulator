@@ -112,6 +112,45 @@ try {
   await selectDrill(page, 'free-drive')
   await new Promise((r) => setTimeout(r, 500))
 
+  await page.keyboard.press('KeyR')
+  await new Promise((r) => setTimeout(r, 250))
+  const reverseKeyHud = extractHud(await page.evaluate(() => document.body.innerText))
+  if (reverseKeyHud.gear !== 'R') throw new Error('R did not select Reverse gear.')
+  await page.keyboard.press('KeyT')
+  await new Promise((r) => setTimeout(r, 500))
+  const resetKeyHud = extractHud(await page.evaluate(() => document.body.innerText))
+  if (resetKeyHud.gear !== 'D' || resetKeyHud.speed !== 0) throw new Error('T did not reset Free Drive.')
+
+  await page.keyboard.down('KeyW')
+  await page.keyboard.down('KeyD')
+  await new Promise((r) => setTimeout(r, 1000))
+  await page.keyboard.up('KeyD')
+  await page.keyboard.up('KeyW')
+  await new Promise((r) => setTimeout(r, 250))
+  const laneChangeHud = await page.evaluate(() => document.body.innerText)
+  const laneChangeContacts = Number(laneChangeHud.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
+  const laneChangeX = Number(await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-x')))
+  if (laneChangeContacts !== 0 || laneChangeX <= 0) {
+    throw new Error(`Painted centerline crossing failed: x=${laneChangeX}, contacts=${laneChangeContacts}.`)
+  }
+  await page.keyboard.press('KeyT')
+  await new Promise((r) => setTimeout(r, 350))
+
+  await page.keyboard.down('KeyW')
+  await page.keyboard.down('KeyA')
+  await new Promise((r) => setTimeout(r, 7000))
+  await page.keyboard.up('KeyA')
+  await page.keyboard.up('KeyW')
+  await new Promise((r) => setTimeout(r, 250))
+  const freeDriveContactHud = await page.evaluate(() => document.body.innerText)
+  const freeDriveContacts = Number(freeDriveContactHud.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
+  const freeDriveSpeed = extractHud(freeDriveContactHud).speed
+  if (freeDriveContacts < 1 || freeDriveSpeed !== 0) {
+    throw new Error(`Free Drive environment collision failed: contacts=${freeDriveContacts}, speed=${freeDriveSpeed}.`)
+  }
+  await page.keyboard.press('KeyT')
+  await new Promise((r) => setTimeout(r, 350))
+
   // Free Drive starts in D gear now. Hold W to accelerate.
   await page.focus('body')
   await page.keyboard.down('KeyW') // accelerate
@@ -140,10 +179,20 @@ try {
   await new Promise((r) => setTimeout(r, 800))
   await page.keyboard.up('Space')
 
+  // Capture a straight top view to inspect road symmetry and paint placement.
+  await page.keyboard.press('KeyT')
+  await new Promise((r) => setTimeout(r, 350))
+
   // Toggle to top view.
   await page.keyboard.press('KeyC')
   await new Promise((r) => setTimeout(r, 800))
   await page.screenshot({ path: `${OUT_DIR}/free-drive-top.png` })
+  await page.keyboard.press('KeyC')
+  await new Promise((r) => setTimeout(r, 500))
+  const driverViewText = await page.evaluate(() => document.body.innerText)
+  if (!driverViewText.includes('📷 Driver')) throw new Error('Camera cycle did not enter Driver view.')
+  await page.keyboard.press('KeyC')
+  await new Promise((r) => setTimeout(r, 500))
 
   // Switch back to Parallel Parking and verify obstacles render.
   await selectDrill(page, 'parallel-parking')
@@ -169,9 +218,13 @@ try {
   await new Promise((r) => setTimeout(r, 2000))
   await page.keyboard.up('KeyS')
   await new Promise((r) => setTimeout(r, 250))
-  const ppHud = extractHud(await page.evaluate(() => document.body.innerText))
+  const ppText = await page.evaluate(() => document.body.innerText)
+  const ppHud = extractHud(ppText)
   console.log('Parallel parking reverse speed:', ppHud.speed, 'gear:', ppHud.gear)
   if (ppHud.gear !== 'R') throw new Error('Parallel Parking did not start in Reverse.')
+  if (Number(ppText.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0) !== 0) {
+    throw new Error('Straight reverse approach into the parking space was blocked by unexpected geometry.')
+  }
   await page.screenshot({ path: `${OUT_DIR}/parallel-reversing.png` })
 
   // Steer while reversing to test collision.
@@ -229,10 +282,11 @@ try {
   await clickButton(page, 'practice')
   await selectDrill(page, 'hill-start')
   await page.keyboard.press('Digit4')
-  await new Promise((r) => setTimeout(r, 900))
-  const hillHud = extractHud(await page.evaluate(() => document.body.innerText))
+  await new Promise((r) => setTimeout(r, 3500))
+  const hillText = await page.evaluate(() => document.body.innerText)
+  const hillHud = extractHud(hillText)
   if (hillHud.gear !== 'D' || hillHud.speed === 0) {
-    throw new Error('Hill Start did not produce downhill rollback after releasing Park.')
+    throw new Error(`Hill Start did not produce downhill rollback: ${hillText.match(/SPEED[\s\S]{0,100}/)?.[0]}.`)
   }
 
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 })
@@ -274,7 +328,7 @@ try {
   await page.screenshot({ path: `${OUT_DIR}/mobile-parking.png` })
 
   // Reset.
-  await page.keyboard.press('KeyR')
+  await page.keyboard.press('KeyT')
   await new Promise((r) => setTimeout(r, 500))
   await page.screenshot({ path: `${OUT_DIR}/after-reset.png` })
 

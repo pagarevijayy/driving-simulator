@@ -61,7 +61,7 @@ export default function Simulator({ onExit }: Props) {
   }
 
   return (
-    <div className="fixed inset-0">
+    <div className="fixed inset-0" data-testid="simulator-root" data-vehicle-x={sim.vehicle.x.toFixed(3)}>
       <div className="absolute inset-0">
         <Scene />
       </div>
@@ -109,7 +109,7 @@ export default function Simulator({ onExit }: Props) {
           <button
             onClick={handleReset}
             className="rounded-lg bg-rose-600/90 px-2.5 py-2 text-sm font-semibold text-white backdrop-blur hover:bg-rose-600 sm:px-3"
-            title="Reset (R)"
+            title="Reset (T)"
             aria-label="Reset attempt"
           >
             ↺ <span className="hidden sm:inline">Reset</span>
@@ -138,7 +138,7 @@ export default function Simulator({ onExit }: Props) {
         )}
       </div>
 
-      {mode === 'practice' && sim.drillId !== 'free-drive' && (
+      {mode === 'practice' && (
         <div className="pointer-events-none absolute bottom-44 left-3 right-3 flex flex-wrap gap-1.5 text-white sm:bottom-28 sm:left-4 sm:right-auto sm:gap-2">
           <Metric label="Contacts" value={String(collisionCount)} />
           <Metric label="Corrections" value={String(correctionCount)} />
@@ -156,7 +156,8 @@ export default function Simulator({ onExit }: Props) {
           <Hint k="A / ←" v="Steer left" />
           <Hint k="D / →" v="Steer right" />
           <Hint k="Space" v="Brake" />
-          <Hint k="R" v="Reset" />
+          <Hint k="R" v="Reverse gear" />
+          <Hint k="T" v="Reset" />
           <Hint k="C" v="Camera" />
           <Hint k="1 / 2 / 3 / 4" v="P / R / N / D" />
         </div>

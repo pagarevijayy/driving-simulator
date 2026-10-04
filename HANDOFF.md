@@ -6,9 +6,9 @@ Build an India-first browser-based 3D driving and parking simulator with an RHD 
 
 ## Repository State
 
-- Branch: `main`; HEAD: `fdf8ace` (`v0.1 simulations in place`), parent `9903ef7` (`Fix tire roll axis`).
-- `git status --short --branch` was clean. There was no working-tree diff; `git show --stat HEAD` showed the simulator work committed across 20 files (1,357 insertions, 263 deletions).
-- The project README is stale: it still calls this Phase 1 of 6 and describes the old drill/camera/verification plan.
+- Branch: `main`; HEAD: `d60d1b6` (`handoff`), parent `fdf8ace` (`v0.1 simulations in place`).
+- Round 1/2 camera, collision, controls, and model improvements are currently uncommitted in the working tree. Check `git status` before editing or committing further.
+- The README roadmap/checklist is still partly Phase 1-era; keyboard controls have been updated, but the roadmap and verification checklist need a separate refresh.
 
 ## Original Problems Found
 
@@ -17,7 +17,7 @@ Build an India-first browser-based 3D driving and parking simulator with an RHD 
 - Only Free Drive and Parallel Parking were selectable. Mode, trajectory, reference-point, and result fields existed mostly as unused scaffolding. Obstacles/markings did not reliably rerender on drill changes.
 - The environment was a mostly flat road and empty ground; there was no true driver camera or mobile driving input.
 
-## Changes in HEAD
+## Simulator Changes
 
 - Unified the model, physics, collision, camera, and parking geometry conventions. Wheel axle and body dimensions come from `VehicleProfile`; steering yaw and tire roll are separate pivots. The cabin has open glazing, RHD cockpit details, mirrors, lights, and alloy wheel geometry.
 - Moved collision results/response and counters into `SimulationLoop`: OBB SAT, curb collision/distance, impact stop with a short binary-search movement clamp, direction-change counting, and throttled HUD metrics. `sceneRevision` updates R3F consumers when a drill resets.
@@ -26,12 +26,20 @@ Build an India-first browser-based 3D driving and parking simulator with an RHD 
 - Hill Start adds a grade term to the shared longitudinal physics and a matching rendered ramp. `P` holds; on an unbraked slope gravity competes with throttle and rolling resistance.
 - Added Practice/Exam controls, coaching and trajectory overlays, explicit Finish submission, result metrics, Retry/Adjust, and localStorage attempt records (including abandoned runs). Exam selects and locks the driver camera, hides coaching/path/measurements, and freezes simulation after submission.
 - Improved the Indian practice-ground rendering with bounded scenery and instancing; added touch steering, pedals, gear selection, responsive HUD, and lower render/shadow budgets.
-- Expanded `smoke.mjs` to exercise drill selection, reverse motion, collision stop, attempt storage, Exam lock/retry, Hill Start rollback, mobile control bounds, and touch reverse.
+- Driver view now uses an RHD seat eye point, hides roof/headliner only in-cabin, and has a low-resolution rear-facing live center mirror; exterior side mirrors remain modeled. The top camera's up vector follows vehicle forward so the nose stays up-screen during turns.
+- `R` selects Reverse and `T` resets; keyboard hints, onboarding, landing copy, and README controls reflect the one-key/one-action mapping.
+- Free Drive uses collision bounds for the visible roadside curbs, tree trunks, and boundary walls. The environment and colliders share tree/wall positions; `Obstacles` skips environment-owned records to avoid duplicate meshes.
+- Road cross-section values live in `src/sim/road.ts` and drive the asphalt, dashed center paint, edge lines, curbs, shoulders, Free Drive curb collision bounds, and parallel-parking bay placement. The yellow center stripe is a flat visual mesh and is not included in any drill's collision list; yellow parking-space dashes are also visual guides.
+- The hatchback upper shell is a bevelled tapered planform with rounded body panels/bumpers and grille details. It remains a procedural low-poly model; collision dimensions still come from `VehicleProfile`.
+- Expanded `smoke.mjs` to cover R/T separation, Free Drive curb impact, camera cycle including Driver, reverse motion, parking collision stop, attempt storage, Exam lock/retry, Hill Start rollback, mobile bounds, and touch reverse.
 
 ## Coordinate / Simulation Conventions
 
 - Units are metres, world `Y` is up. Vehicle-local `+X` is right, `+Z` is rear, and forward is `-Z`.
 - At heading `0`, forward is world `(0, 0, -1)`. Positive heading and positive steering angle are left. Vehicle/corner yaw uses the Three.js `rotation.y` transform convention.
+- Top-camera up is `(-sin(heading), 0, -cos(heading))`, the vehicle-forward vector; a turn rotates the road beneath the car so its nose stays screen-up. Driver camera is at local `+X` (RHD), around the seat center, and looks forward/down the road.
+- `src/sim/road.ts` is the shared road cross-section: asphalt X `[-3.5, 3.5]`; painted center divider X `0` (visual-only, never an obstacle); lane centers `-1.75/+1.75`; edge lines `±3.35`; curb centers `±3.75` with width `0.5` (inner faces at `±3.5`); shoulders centered at `±4.6` with width `1.2`; longitudinal span `[-100,100]`. Free Drive starts at the left-lane center `x=-1.75`.
+- Parallel parking target outer edge meets the curb's inner face at `x=3.5`; its center/width derive from the same curb and lane constants. Car path/finish outline remains visual-only; only parked-car and curb obstacle records participate in SAT.
 - The body primitives are authored nose-first along local `+Z`, then placed under a child group rotated by `PI` about `Y` to face the physics `-Z` direction. That flip also maps the driver's local negative-X seat to world positive-X (RHD).
 - Wheel locations use `+wheelbase/2` at the local front and `-wheelbase/2` at the rear, with profile track widths. Cylinder geometry is oriented so the axle is local X. Front wheel groups steer independently around Y; the inner wheel assembly rolls around X. `wheelSpin` integrates `velocity / wheelRadius`.
 - `stepVehicle` is an arcade bicycle model: steering-rate limit, forward/reverse speed caps, braking, rolling resistance, engine braking on level ground, and a simple road-grade gravity term. It is not a tire/suspension/weight-transfer model.
@@ -40,23 +48,24 @@ Build an India-first browser-based 3D driving and parking simulator with an RHD 
 ## Architecture / Key Files
 
 - `src/sim/vehicle.ts`: vehicle profile, gear and runtime state.
+- `src/sim/road.ts`: authoritative road, lane, curb, shoulder, and marking coordinates reused by visuals, obstacles, and drills.
 - `src/sim/physics.ts`: pure arcade dynamics (`stepVehicle`).
-- `src/sim/obstacles.ts`, `src/sim/collision.ts`: obstacle types, transformed vehicle corners, SAT and curb clearance.
+- `src/sim/obstacles.ts`, `src/sim/collision.ts`: obstacle types, transformed vehicle corners, SAT, curb clearance, and shared roadside collider positions.
 - `src/sim/store.ts`: mutable 60-fps simulation state/input, Zustand HUD state, reset/scene revision, target geometry, and grade.
 - `src/sim/SimulationLoop.tsx`: drill registry and runtime owner; collision response, counters, attempt finalization on abandonment, and ~10-Hz UI updates.
 - `src/drills/DrivingDrill.ts`: common drill/result/metrics contract.
 - `src/drills/ManeuverDrills.ts`: scenario data/factory and shared `scoreTargetArea` scorer.
 - `src/drills/ParallelParkingDrill.ts`: flagship parallel geometry/coaching, using the common scorer.
 - `src/drills/attemptHistory.ts`: bounded (100) localStorage history; no server/account sync.
-- `src/three/Hatchback.tsx`, `Environment.tsx`, `FollowCamera.tsx`, `Obstacles.tsx`, `CollisionOverlays.tsx`: visual model, road, cameras, obstacles, target/path/reference overlays.
+- `src/three/Hatchback.tsx`, `Environment.tsx`, `FollowCamera.tsx`, `Obstacles.tsx`, `CollisionOverlays.tsx`: tapered procedural vehicle, 10-Hz rear mirror capture, road, cameras, obstacles, and target/path/reference overlays.
 - `src/ui/Simulator.tsx`, `DrillSelector.tsx`, `useKeyboardControls.ts`: mode/drill controls, HUD, touch/keyboard controls, result and history UI.
 - `smoke.mjs`: Puppeteer Core browser-level smoke/E2E checks; screenshots write to `.smoke/`.
 
 ## Working vs. Partial
 
-**Verified working:** app mount and rendering; Free Drive; selection/setup for all nine manoeuvres; keyboard and touch reverse; steering; collision stop and impact count; parallel target/curb geometry; explicit result submission; local attempt storage; Practice/Exam mode switch; Exam post-submit freeze/retry; Hill Start rollback; desktop/mobile layout bounds. Saved 1440x900 and 390x844 screenshots decoded to nonblank, varied canvas pixels.
+**Verified working:** app mount and rendering; Free Drive; selection/setup for all nine manoeuvres; `R` Reverse and `T` reset; keyboard/touch driving; Free Drive curb collision stop/count; parallel target/curb geometry; explicit result submission; local attempt storage; Practice/Exam switch and post-submit freeze/retry; Hill Start rollback; mobile bounds; driver-camera cycle and rear mirror render without page errors. The road cross-section and lane markings share `road.ts` coordinates; a browser check crosses the yellow center marking without collision, then verifies the roadside collision still stops the car. Straight reverse approach into the parallel bay is checked for unexpected contacts. A straight top-view screenshot was inspected for road/curb/marking alignment. A 52.4-degree turn was inspected overhead: the road rotated while the car stayed pointed screen-up.
 
-**Partial:** scenario layouts and target poses are hand-authored. The displayed path is a 25-point quadratic Bezier between fixed start/control/target points, not a physics-generated or collision-validated ideal trajectory. Scoring is common but generic; it does not validate manoeuvre-specific phase order or local licensing rules. Coaching uses static prompts and reference points. History is only summarized (counts/best pass) and a few prior attempts are shown on a submitted result; there is no dedicated full history/progress view. The car/environment are procedural primitives, not production assets. World scenery cones are visual roadside props, not collidable drill cones. No gamepad, i18n, moving traffic, accounts, or cross-device history.
+**Partial:** scenario layouts and target poses are hand-authored. The displayed path is a 25-point quadratic Bezier between fixed start/control/target points, not a physics-generated or collision-validated ideal trajectory. Scoring is common but generic; it does not validate manoeuvre-specific phase order or local licensing rules. Coaching uses static prompts and reference points. History is only summarized (counts/best pass) and a few prior attempts are shown on a submitted result; there is no dedicated full history/progress view. The car/environment remain procedural and low-poly, not production assets. The center mirror is a low-res rear-facing capture; exterior side mirrors are modeled but don't render separate live views. Smoke covers Free Drive curb impact, not a direct tree or boundary-wall strike. No gamepad, i18n, moving traffic, accounts, or cross-device history.
 
 ## Known Bugs / Risks
 
@@ -67,6 +76,8 @@ Build an India-first browser-based 3D driving and parking simulator with an RHD 
 5. Contact marker is placed at obstacle centre, not the actual SAT contact point. 2D collisions ignore vertical overlap; the grade model is deliberately simple.
 6. There are no unit tests for SAT, scoring thresholds, direction/correction counting, or scenario reachability. Current browser coverage selects all drills but only drives/asserts Parallel Parking and Hill Start end-to-end.
 7. `npm run build` reports a minified JS chunk around 1.03 MB (>500 kB warning). The package has no lint or test script.
+8. The center mirror renders a 192x96 rear-facing scene at 10 Hz with the learner car hidden. Verify useful rearward visibility and GPU performance on other browsers/devices; side mirrors are not independent live cameras.
+9. Free Drive smoke proves curb collision response. Tree-trunk and compound-wall bounds are installed from the visible environment geometry but have not yet been individually driven into in a browser test.
 
 ## Commands / Checks
 
@@ -80,14 +91,14 @@ APP_URL=http://127.0.0.1:5173/ node smoke.mjs
 
 Smoke test browser defaults to `/Applications/Brave Browser.app/Contents/MacOS/Brave Browser`; override with `BROWSER_EXECUTABLE`. `OUT_DIR` changes the screenshot directory. There is no `npm run lint` or `npm test` script.
 
-Checks actually run on the committed simulator snapshot: `npm run typecheck` passed; `npm run build` passed with the bundle-size warning above; `APP_URL=http://127.0.0.1:5174/ node smoke.mjs` passed with zero browser console/page errors, all drills selectable, and desktop/mobile assertions; VS Code diagnostics reported no errors; desktop/mobile screenshots were visually inspected and PNG pixel samples were nonblank. Port 5173 was occupied, so Vite ran at 5174 during that verification.
+Checks run against the Round 1/2 working tree: `npm run typecheck` passed; `npm run build` passed with the bundle-size warning above; `APP_URL=http://127.0.0.1:5174/ node smoke.mjs` passed with zero browser console/page errors, all drills selectable, R/T separation, Free Drive curb impact, driver-camera cycle, parallel collision/results, Exam freeze/retry, Hill Start rollback, and desktop/mobile touch assertions. Editor diagnostics reported no errors. Chase/top/driver screenshots were visually inspected and a 52.4-degree turn confirmed car-forward-up presentation. Port 5173 was occupied, so Vite ran at 5174 during verification.
 
 ## Next Tasks (Priority)
 
-1. Fix monotonic reference-point progression; hide markers/path/coaching/measurements consistently in Exam and add regression checks.
-2. Add focused unit tests for corner transforms, rotated OBB SAT, curb distance, collision clamping/contact counting, finish boundaries, angle/stop thresholds, and correction/move counts.
-3. Replace generic scenario prompts and Bezier overlays with manoeuvre-specific state machines and physically reachable, collision-checked trajectory generation; manually complete each parking/turn flow in browser tests.
-4. Improve curb-distance/contact precision and replace obstacle-centre contact markers with actual contact locations; decide and document whether mirror/body overhangs belong in collision bounds.
-5. Add a dedicated attempt history/progress screen with unfinished/failed/passed filtering and per-drill trends; retain local-only persistence unless product requirements change.
-6. Update `README.md` to reflect current modes, all drills, touch support, actual check status, and remaining roadmap.
-7. Split the production bundle and add an explicit lint/test script if desired; recheck mobile GPU performance after asset/render changes.
+1. Add browser checks for top-view front-up through a full U-turn, useful center-mirror rear visibility, and direct tree-trunk/compound-wall impacts; profile the mirror render target on mobile.
+2. Fix monotonic reference-point progression; hide teaching markers/path/coaching/measurements consistently in Exam and add regression checks.
+3. Add focused unit tests for corner transforms, rotated OBB SAT, curb distance, environment colliders, collision clamping/contact counting, finish boundaries, angle/stop thresholds, and correction/move counts.
+4. Replace generic scenario prompts and Bezier overlays with manoeuvre-specific state machines and physically reachable, collision-checked trajectories; manually complete each parking/turn flow in browser tests.
+5. Improve curb-distance/contact precision and replace obstacle-centre contact markers with actual contact locations; decide/document whether mirrors belong in collision bounds.
+6. Add a dedicated attempt history/progress screen with unfinished/failed/passed filtering and per-drill trends; retain local-only persistence unless product requirements change.
+7. Refresh the README roadmap/checklist, split the production bundle, and add an explicit lint/test script if desired.

@@ -43,7 +43,7 @@ export default function LandingPage({ onStart }: Props) {
             </button>
           </div>
           <p className="mt-4 text-xs text-white/40">
-            Practice and exam modes · Keyboard controls · WASD / Arrows / Space / R / C
+            Practice and exam modes · WASD / Arrows · R reverse · T reset · C views
           </p>
         </div>
       </main>

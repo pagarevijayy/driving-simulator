@@ -1,26 +1,44 @@
-// Ground plane + a wide two-lane road aligned so the car starts driving
-// along -Z, staying on the LEFT side (India). Road centre is offset so
-// that at x=0 the car is on the left half of the carriageway.
+// Symmetric two-lane road centered on world x=0. India-side traffic traveling
+// along -Z starts in the left lane at the negative-X lane center.
 
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { sim, useUI } from '../sim/store'
+import {
+  PRACTICE_BOUNDARY_LENGTH,
+  PRACTICE_BOUNDARY_X,
+  PRACTICE_GROUND_TREE_POSITIONS,
+} from '../sim/obstacles'
+import {
+  CENTER_DIVIDER_X,
+  CURB_CENTER_X,
+  CURB_STRIPE_COUNT,
+  CURB_STRIPE_LENGTH,
+  CURB_STRIPE_PERIOD,
+  CURB_WIDTH,
+  LANE_DASH_LENGTH,
+  LANE_DASH_PERIOD,
+  ROAD_EDGE_LINE_X,
+  ROAD_LENGTH,
+  ROAD_WIDTH,
+  SHOULDER_CENTER_X,
+  SHOULDER_WIDTH,
+} from '../sim/road'
 
-const ROAD_WIDTH = 7.0 // total carriageway, ~3.5m each direction
-const LANE_WIDTH = ROAD_WIDTH / 2
 const CURB_HEIGHT = 0.15
-const ROAD_LENGTH = 200
 
 export function Environment() {
   const revision = useUI((state) => state.sceneRevision)
   const isHillStart = sim.drillId === 'hill-start'
   void revision
   const laneDashes = useMemo(() => {
-    // Dashed centre line running along Z, offset so the car at x=0 sits
-    // in the left lane (from the driver's RHD perspective on -Z travel).
     const dashes: { z: number }[] = []
-    for (let z = -100; z <= 100; z += 3) {
-      dashes.push({ z: z + 1 })
+    for (
+      let z = -ROAD_LENGTH / 2 + LANE_DASH_LENGTH / 2;
+      z <= ROAD_LENGTH / 2 - LANE_DASH_LENGTH / 2;
+      z += LANE_DASH_PERIOD
+    ) {
+      dashes.push({ z })
     }
     return dashes
   }, [])
@@ -63,12 +81,12 @@ export function Environment() {
       {/* Concrete shoulders and an enclosed training-ground boundary. */}
       {[-1, 1].map((side) => (
         <group key={side}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[side * 4.35, 0.002, 0]} receiveShadow>
-            <planeGeometry args={[1.2, ROAD_LENGTH]} />
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[side * SHOULDER_CENTER_X, 0.002, 0]} receiveShadow>
+            <planeGeometry args={[SHOULDER_WIDTH, ROAD_LENGTH]} />
             <meshStandardMaterial color="#77766c" roughness={0.96} />
           </mesh>
-          <mesh position={[side * 15, 0.55, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.35, 1.1, ROAD_LENGTH]} />
+          <mesh position={[side * PRACTICE_BOUNDARY_X, 0.55, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.35, 1.1, PRACTICE_BOUNDARY_LENGTH]} />
             <meshStandardMaterial color="#b9b5a5" roughness={0.9} />
           </mesh>
         </group>
@@ -85,20 +103,16 @@ export function Environment() {
         <meshStandardMaterial color="#2b2d31" roughness={0.95} />
       </mesh>
 
-      {/* Centre dashed line (in the MIDDLE of the road, at x=0).
-          Because traffic is LEFT, our learner car at x=0 sits in the
-          LEFT lane when travelling in -Z. So the centre line should be
-          at x = +LANE_WIDTH/2 relative to our lane's centre, i.e. at
-          world x = +LANE_WIDTH/2 from our car's x=0 position. */}
-      <group position={[LANE_WIDTH / 2, 0.005, 0]}>
+        {/* Center-divider paint at road center; it is not collision geometry. */}
+        <group position={[CENTER_DIVIDER_X, 0.005, 0]}>
         {laneDashes.map((d, i) => (
           <mesh
             key={i}
             rotation={[-Math.PI / 2, 0, 0]}
             position={[0, 0, d.z]}
           >
-            <planeGeometry args={[0.15, 1.6]} />
-            <meshBasicMaterial color="#f5f0a0" />
+            <planeGeometry args={[0.15, LANE_DASH_LENGTH]} />
+            <meshBasicMaterial color="#e8ca4a" />
           </mesh>
         ))}
       </group>
@@ -106,22 +120,22 @@ export function Environment() {
       {/* Solid white edge lines */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
-        position={[-ROAD_WIDTH / 2 + 0.15, 0.005, 0]}
+        position={[-ROAD_EDGE_LINE_X, 0.005, 0]}
       >
         <planeGeometry args={[0.15, ROAD_LENGTH]} />
         <meshBasicMaterial color="#f0f0f0" />
       </mesh>
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
-        position={[ROAD_WIDTH / 2 - 0.15, 0.005, 0]}
+        position={[ROAD_EDGE_LINE_X, 0.005, 0]}
       >
         <planeGeometry args={[0.15, ROAD_LENGTH]} />
         <meshBasicMaterial color="#f0f0f0" />
       </mesh>
 
       {/* Curbs on both sides (yellow-black is common in India) */}
-      <Curb x={-ROAD_WIDTH / 2 - 0.25} color="#d9b94a" />
-      <Curb x={ROAD_WIDTH / 2 + 0.25} color="#d9b94a" />
+      <Curb x={-CURB_CENTER_X} color="#d9b94a" />
+      <Curb x={CURB_CENTER_X} color="#d9b94a" />
       <CurbStripes />
       <TrainingCones />
       <RoadsideTrees />
@@ -144,7 +158,7 @@ export function Environment() {
 function Curb({ x, color }: { x: number; color: string }) {
   return (
     <mesh position={[x, CURB_HEIGHT / 2, 0]} receiveShadow castShadow>
-      <boxGeometry args={[0.5, CURB_HEIGHT, ROAD_LENGTH]} />
+      <boxGeometry args={[CURB_WIDTH, CURB_HEIGHT, ROAD_LENGTH]} />
       <meshStandardMaterial color={color} roughness={0.8} />
     </mesh>
   )
@@ -152,13 +166,14 @@ function Curb({ x, color }: { x: number; color: string }) {
 
 function CurbStripes() {
   const stripes = useRef<THREE.InstancedMesh>(null!)
-  const count = 50
+  const count = CURB_STRIPE_COUNT * 2
   useLayoutEffect(() => {
     const transform = new THREE.Object3D()
     let index = 0
     for (const side of [-1, 1]) {
-      for (let segment = 0; segment < 25; segment += 1) {
-        transform.position.set(side * (ROAD_WIDTH / 2 + 0.25), CURB_HEIGHT / 2, -96 + segment * 8)
+      for (let segment = 0; segment < CURB_STRIPE_COUNT; segment += 1) {
+        const firstCenter = -ROAD_LENGTH / 2 + CURB_STRIPE_PERIOD / 2
+        transform.position.set(side * CURB_CENTER_X, CURB_HEIGHT / 2, firstCenter + segment * CURB_STRIPE_PERIOD)
         transform.updateMatrix()
         stripes.current.setMatrixAt(index, transform.matrix)
         index += 1
@@ -169,7 +184,7 @@ function CurbStripes() {
 
   return (
     <instancedMesh ref={stripes} args={[undefined, undefined, count]} castShadow receiveShadow>
-      <boxGeometry args={[0.505, CURB_HEIGHT + 0.005, 2.5]} />
+      <boxGeometry args={[CURB_WIDTH + 0.005, CURB_HEIGHT + 0.005, CURB_STRIPE_LENGTH]} />
       <meshStandardMaterial color="#26282a" roughness={0.85} />
     </instancedMesh>
   )
@@ -206,20 +221,15 @@ function RoadsideTrees() {
   const count = 16
   useLayoutEffect(() => {
     const transform = new THREE.Object3D()
-    let index = 0
-    for (const side of [-1, 1]) {
-      for (let tree = 0; tree < 8; tree += 1) {
-        const z = -84 + tree * 24
-        transform.position.set(side * 12.4, 1.1, z)
-        transform.updateMatrix()
-        trunks.current.setMatrixAt(index, transform.matrix)
-        transform.position.set(side * 12.4, 2.65, z)
-        transform.scale.set(1.15, 1.05, 1.15)
-        transform.updateMatrix()
-        crowns.current.setMatrixAt(index, transform.matrix)
-        transform.scale.set(1, 1, 1)
-        index += 1
-      }
+    for (const [index, tree] of PRACTICE_GROUND_TREE_POSITIONS.entries()) {
+      transform.position.set(tree.x, 1.1, tree.z)
+      transform.updateMatrix()
+      trunks.current.setMatrixAt(index, transform.matrix)
+      transform.position.set(tree.x, 2.65, tree.z)
+      transform.scale.set(1.15, 1.05, 1.15)
+      transform.updateMatrix()
+      crowns.current.setMatrixAt(index, transform.matrix)
+      transform.scale.set(1, 1, 1)
     }
     trunks.current.instanceMatrix.needsUpdate = true
     crowns.current.instanceMatrix.needsUpdate = true

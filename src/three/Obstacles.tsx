@@ -13,6 +13,7 @@ export function Obstacles() {
   return (
     <group>
       {obstacles.map((ob) => {
+        if (ob.renderedByEnvironment) return null
         if (ob.kind === 'parkedCar') return <ParkedCar key={ob.id} ob={ob} />
         if (ob.kind === 'wall') return <Wall key={ob.id} ob={ob} />
         if (ob.kind === 'curb') return <Curb key={ob.id} ob={ob} />

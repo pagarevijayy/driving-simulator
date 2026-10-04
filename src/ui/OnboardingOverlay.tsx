@@ -48,12 +48,12 @@ export function OnboardingOverlay() {
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">4</span>
-            <span>Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">2</kbd> for <b>R (Reverse)</b>, then <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">S</kbd> to back up</span>
+            <span>Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">R</kbd> (or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">2</kbd>) for Reverse, then <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">S</kbd> to back up</span>
           </li>
         </ol>
 
         <p className="mb-4 text-xs text-white/50">
-          Tip: press <kbd className="rounded bg-white/10 px-1 py-0.5 font-mono">C</kbd> to switch to top-down view (best for parking), and <kbd className="rounded bg-white/10 px-1 py-0.5 font-mono">R</kbd> to reset.
+          Tip: press <kbd className="rounded bg-white/10 px-1 py-0.5 font-mono">C</kbd> to switch views, and <kbd className="rounded bg-white/10 px-1 py-0.5 font-mono">T</kbd> to reset.
         </p>
 
         <button

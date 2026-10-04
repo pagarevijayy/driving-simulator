@@ -3,6 +3,7 @@ import { INDIA_CONFIG } from '../sim/config'
 import { carCorners, type Obstacle } from '../sim/obstacles'
 import { resetSim, sim, type ReferencePoint, type TargetArea } from '../sim/store'
 import { INDIAN_HATCHBACK, type Gear, type VehicleState } from '../sim/vehicle'
+import { CURB_CENTER_X, CURB_WIDTH, ROAD_LENGTH } from '../sim/road'
 
 interface Scenario {
   id: string
@@ -20,8 +21,8 @@ interface Scenario {
 }
 
 const curbObstacles: Obstacle[] = [
-  { id: 'practice-curb-right', kind: 'curb', x: 3.75, zMin: -60, zMax: 60, width: 0.5 },
-  { id: 'practice-curb-left', kind: 'curb', x: -3.75, zMin: -60, zMax: 60, width: 0.5 },
+  { id: 'practice-curb-right', kind: 'curb', x: CURB_CENTER_X, zMin: -ROAD_LENGTH / 2, zMax: ROAD_LENGTH / 2, width: CURB_WIDTH },
+  { id: 'practice-curb-left', kind: 'curb', x: -CURB_CENTER_X, zMin: -ROAD_LENGTH / 2, zMax: ROAD_LENGTH / 2, width: CURB_WIDTH },
 ]
 
 const scenarios: Scenario[] = [

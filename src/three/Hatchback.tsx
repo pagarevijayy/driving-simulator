@@ -2,10 +2,11 @@
 // the sim's wheelSpin; steering angle is applied to front wheels.
 // Driver seat + steering wheel are on the RIGHT side (per §3, RHD).
 
-import { useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
-import { sim } from '../sim/store'
+import { sim, useUI } from '../sim/store'
 import type { VehicleProfile } from '../sim/vehicle'
 import { INDIAN_HATCHBACK } from '../sim/vehicle'
 
@@ -22,12 +23,20 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
   const steerFL = useRef<THREE.Group>(null!)
   const steerFR = useRef<THREE.Group>(null!)
   const steerWheel = useRef<THREE.Group>(null!)
+  const roof = useRef<THREE.Mesh>(null!)
+  const headliner = useRef<THREE.Mesh>(null!)
 
   const bodyLen = profile.length
   const bodyWid = profile.width
   const wb = profile.wheelbase
   const ft = profile.frontTrack
   const rt = profile.rearTrack
+  const bodyShellGeometry = useMemo(
+    () => createBodyShellGeometry(bodyWid * 0.95, bodyLen * 0.78, 0.3),
+    [bodyLen, bodyWid],
+  )
+
+  useEffect(() => () => bodyShellGeometry.dispose(), [bodyShellGeometry])
 
   // Wheel geometry positions
   const frontZ = wb / 2   // front axle ahead of centre
@@ -56,20 +65,27 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
     if (steerWheel.current) {
       steerWheel.current.rotation.z = -v.steeringAngle * 4
     }
+    const showRoof = useUI.getState().camera !== 'driver'
+    if (roof.current) roof.current.visible = showRoof
+    if (headliner.current) headliner.current.visible = showRoof
   })
 
   return (
     <group ref={root} position={[0, 0, 0]}>
       <group rotation={[0, Math.PI, 0]}>
       {/* Lower body / chassis */}
-      <mesh position={[0, wheelRadius + 0.35, 0]} castShadow receiveShadow>
-        <boxGeometry args={[bodyWid, 0.5, bodyLen]} />
+      <RoundedBox args={[bodyWid, 0.5, bodyLen]} radius={0.09} smoothness={4} position={[0, wheelRadius + 0.35, 0]} castShadow receiveShadow>
         <meshStandardMaterial color={profile.color} metalness={0.42} roughness={0.36} />
-      </mesh>
+      </RoundedBox>
 
       {/* Main body / cabin lower half */}
-      <mesh position={[0, wheelRadius + 0.7, 0]} castShadow receiveShadow>
-        <boxGeometry args={[bodyWid * 0.95, 0.35, bodyLen * 0.98]} />
+      <mesh
+        geometry={bodyShellGeometry}
+        position={[0, wheelRadius + 0.4, -bodyLen * 0.02]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        castShadow
+        receiveShadow
+      >
         <meshStandardMaterial color={profile.color} metalness={0.42} roughness={0.36} />
       </mesh>
 
@@ -94,10 +110,9 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
             <boxGeometry args={[0.035, 0.035, 0.2]} />
             <meshStandardMaterial color="#c4c7c8" metalness={0.75} roughness={0.25} />
           </mesh>
-          <mesh position={[side * bodyWid * 0.52, wheelRadius + 0.96, bodyLen * 0.23]} castShadow>
-            <boxGeometry args={[0.19, 0.12, 0.22]} />
+          <RoundedBox args={[0.19, 0.12, 0.22]} radius={0.04} smoothness={3} position={[side * bodyWid * 0.52, wheelRadius + 0.96, bodyLen * 0.23]} castShadow>
             <meshStandardMaterial color={profile.color} metalness={0.38} roughness={0.32} />
-          </mesh>
+          </RoundedBox>
           <mesh position={[side * bodyWid * 0.57, wheelRadius + 0.96, bodyLen * 0.23]}>
             <boxGeometry args={[0.015, 0.075, 0.14]} />
             <meshStandardMaterial color="#9fc2ca" metalness={0.6} roughness={0.16} />
@@ -134,7 +149,8 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
           metalness={0.7}
           roughness={0.1}
           transparent
-          opacity={0.32}
+          opacity={0.12}
+          depthWrite={false}
           side={THREE.DoubleSide}
         />
       </mesh>
@@ -150,32 +166,25 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
           metalness={0.7}
           roughness={0.1}
           transparent
-          opacity={0.32}
+          opacity={0.22}
+          depthWrite={false}
           side={THREE.DoubleSide}
         />
       </mesh>
 
       {/* Roof */}
-      <mesh
-        position={[0, profile.height - 0.025, -bodyLen * 0.05]}
-        castShadow
-      >
-        <boxGeometry args={[bodyWid * 0.88, 0.05, bodyLen * 0.5]} />
+      <RoundedBox ref={roof} args={[bodyWid * 0.88, 0.05, bodyLen * 0.5]} radius={0.035} smoothness={3} position={[0, profile.height - 0.025, -bodyLen * 0.05]} castShadow>
         <meshStandardMaterial color={profile.color} metalness={0.42} roughness={0.36} />
-      </mesh>
-      <mesh position={[0, profile.height - 0.058, -bodyLen * 0.05]}>
+      </RoundedBox>
+      <mesh ref={headliner} position={[0, profile.height - 0.058, -bodyLen * 0.05]}>
         <boxGeometry args={[bodyWid * 0.82, 0.012, bodyLen * 0.43]} />
         <meshStandardMaterial color="#292d31" roughness={0.88} side={THREE.DoubleSide} />
       </mesh>
 
       {/* Hood (front top) */}
-      <mesh
-        position={[0, wheelRadius + 0.82, bodyLen * 0.3]}
-        castShadow
-      >
-        <boxGeometry args={[bodyWid * 0.9, 0.05, bodyLen * 0.28]} />
+      <RoundedBox args={[bodyWid * 0.9, 0.045, bodyLen * 0.24]} radius={0.04} smoothness={4} position={[0, wheelRadius + 0.62, bodyLen * 0.32]} castShadow>
         <meshStandardMaterial color={profile.color} metalness={0.42} roughness={0.36} />
-      </mesh>
+      </RoundedBox>
 
       {/* Dashboard and front fascia details. */}
       <mesh position={[0, wheelRadius + 0.67, bodyLen * 0.19]} castShadow>
@@ -191,17 +200,41 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
         <meshStandardMaterial color="#a9b1b3" metalness={0.8} roughness={0.25} />
       </mesh>
 
+      {/* Front grille and cabin rear-view mirror. */}
+      <RoundedBox args={[bodyWid * 0.3, 0.2, 0.055]} radius={0.035} smoothness={3} position={[0, wheelRadius + 0.52, bodyLen / 2 - 0.025]}>
+        <meshStandardMaterial color="#171a1e" metalness={0.24} roughness={0.5} />
+      </RoundedBox>
+      {[0, 1, 2].map((bar) => (
+        <mesh key={bar} position={[0, wheelRadius + 0.46 + bar * 0.055, bodyLen / 2 - 0.058]}>
+          <boxGeometry args={[bodyWid * 0.25, 0.012, 0.012]} />
+          <meshStandardMaterial color="#a5abad" metalness={0.8} roughness={0.24} />
+        </mesh>
+      ))}
+      <RoundedBox args={[0.3, 0.075, 0.055]} radius={0.025} smoothness={3} position={[-bodyWid * 0.22, profile.height - 0.12, bodyLen * 0.22]}>
+        <meshStandardMaterial color="#24282b" roughness={0.55} />
+      </RoundedBox>
+      <RearViewMirror profile={profile} vehicleRoot={root} />
+      {[-1, 1].map((side) => (
+        <group key={`interior-mirror-${side}`}>
+          <RoundedBox args={[0.13, 0.065, 0.04]} radius={0.02} smoothness={2} position={[side * bodyWid * 0.4, profile.height - 0.22, bodyLen * 0.2]}>
+            <meshStandardMaterial color="#313639" roughness={0.56} />
+          </RoundedBox>
+          <mesh position={[side * bodyWid * 0.4, profile.height - 0.22, bodyLen * 0.2 + 0.023]} rotation={[0, Math.PI, 0]}>
+            <planeGeometry args={[0.095, 0.04]} />
+            <meshStandardMaterial color="#9fb8be" metalness={0.86} roughness={0.18} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
+
       {/* Front bumper */}
-      <mesh position={[0, wheelRadius + 0.25, bodyLen / 2 - 0.08]} castShadow>
-        <boxGeometry args={[bodyWid * 0.95, 0.2, 0.12]} />
+      <RoundedBox args={[bodyWid * 0.95, 0.2, 0.12]} radius={0.05} smoothness={3} position={[0, wheelRadius + 0.25, bodyLen / 2 - 0.08]} castShadow>
         <meshStandardMaterial color="#2a2a2e" roughness={0.9} />
-      </mesh>
+      </RoundedBox>
 
       {/* Rear bumper */}
-      <mesh position={[0, wheelRadius + 0.25, -bodyLen / 2 + 0.08]} castShadow>
-        <boxGeometry args={[bodyWid * 0.95, 0.2, 0.12]} />
+      <RoundedBox args={[bodyWid * 0.95, 0.2, 0.12]} radius={0.05} smoothness={3} position={[0, wheelRadius + 0.25, -bodyLen / 2 + 0.08]} castShadow>
         <meshStandardMaterial color="#2a2a2e" roughness={0.9} />
-      </mesh>
+      </RoundedBox>
 
       {/* Headlights — front left and right */}
       <mesh position={[-bodyWid * 0.32, wheelRadius + 0.75, bodyLen / 2 - 0.02]}>
@@ -235,7 +268,7 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
       {/* Driver seat — on the RIGHT (positive X) side, RHD */}
       <DriverSeat x={-bodyWid * 0.22} />
       {/* Passenger seat — LEFT */}
-      <DriverSeat x={bodyWid * 0.22} isPassenger />
+      <DriverSeat x={bodyWid * 0.22} />
 
       {/* Steering wheel — visible only inside the cockpit. */}
       <group
@@ -303,8 +336,108 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
   )
 }
 
-function DriverSeat({ x, isPassenger = false }: { x: number; isPassenger?: boolean }) {
-  const isRight = x < 0
+function createBodyShellGeometry(width: number, length: number, height: number): THREE.ExtrudeGeometry {
+  const halfWidth = width / 2
+  const halfLength = length / 2
+  const shape = new THREE.Shape()
+  shape.moveTo(-halfWidth * 0.76, halfLength)
+  shape.lineTo(halfWidth * 0.76, halfLength)
+  shape.lineTo(halfWidth, halfLength * 0.78)
+  shape.lineTo(halfWidth, -halfLength * 0.48)
+  shape.lineTo(halfWidth * 0.82, -halfLength * 0.86)
+  shape.lineTo(halfWidth * 0.42, -halfLength)
+  shape.lineTo(-halfWidth * 0.42, -halfLength)
+  shape.lineTo(-halfWidth * 0.82, -halfLength * 0.86)
+  shape.lineTo(-halfWidth, -halfLength * 0.48)
+  shape.lineTo(-halfWidth, halfLength * 0.78)
+  shape.closePath()
+  return new THREE.ExtrudeGeometry(shape, {
+    depth: height,
+    bevelEnabled: true,
+    bevelSegments: 3,
+    bevelThickness: 0.025,
+    bevelSize: 0.035,
+    steps: 1,
+  })
+}
+
+function RearViewMirror({
+  profile,
+  vehicleRoot,
+}: {
+  profile: VehicleProfile
+  vehicleRoot: RefObject<THREE.Group>
+}) {
+  const { gl, scene } = useThree()
+  const renderTimer = useRef(0)
+  const target = useMemo(() => new THREE.WebGLRenderTarget(192, 96, { depthBuffer: false }), [])
+  const mirrorCamera = useMemo(() => new THREE.PerspectiveCamera(72, 2, 0.1, 80), [])
+  const mirrorMaterial = useMemo(
+    () => new THREE.MeshBasicMaterial({ map: target.texture, side: THREE.DoubleSide }),
+    [target],
+  )
+
+  useEffect(() => () => {
+    target.dispose()
+    mirrorMaterial.dispose()
+  }, [mirrorMaterial, target])
+
+  useFrame((_, delta) => {
+    const root = vehicleRoot.current
+    if (useUI.getState().camera !== 'driver' || !root) return
+    renderTimer.current += delta
+    if (renderTimer.current < 0.1) return
+    renderTimer.current = 0
+    const vehicle = sim.vehicle
+    const localX = profile.width * 0.22
+    const localZ = -profile.length * 0.22
+    const mirrorPosition = vehiclePoint(vehicle.x, vehicle.z, vehicle.heading, localX, vehicle.y + profile.height - 0.12, localZ)
+    const rearPoint = vehiclePoint(vehicle.x, vehicle.z, vehicle.heading, localX, vehicle.y + profile.height - 0.12, localZ + 12)
+    mirrorCamera.position.copy(mirrorPosition)
+    mirrorCamera.up.set(0, 1, 0)
+    mirrorCamera.lookAt(rearPoint)
+
+    const wasVisible = root.visible
+    root.visible = false
+    try {
+      gl.setRenderTarget(target)
+      gl.clear()
+      gl.render(scene, mirrorCamera)
+    } finally {
+      gl.setRenderTarget(null)
+      root.visible = wasVisible
+    }
+  }, -1)
+
+  return (
+    <mesh
+      position={[-profile.width * 0.22, profile.height - 0.12, profile.length * 0.22 + 0.031]}
+      rotation={[0, Math.PI, 0]}
+      material={mirrorMaterial}
+    >
+      <planeGeometry args={[0.25, 0.045]} />
+    </mesh>
+  )
+}
+
+function vehiclePoint(
+  x: number,
+  z: number,
+  heading: number,
+  localX: number,
+  y: number,
+  localZ: number,
+): THREE.Vector3 {
+  const c = Math.cos(heading)
+  const s = Math.sin(heading)
+  return new THREE.Vector3(
+    x + localX * c + localZ * s,
+    y,
+    z - localX * s + localZ * c,
+  )
+}
+
+function DriverSeat({ x }: { x: number }) {
   return (
     <group position={[x, 0.75, 0.05]}>
       {/* Seat base */}
@@ -317,13 +450,6 @@ function DriverSeat({ x, isPassenger = false }: { x: number; isPassenger?: boole
         <boxGeometry args={[0.4, 0.55, 0.08]} />
         <meshStandardMaterial color="#2a2a30" roughness={0.85} />
       </mesh>
-      {/* Visual marker: RHD seat is subtly highlighted */}
-      {isRight && !isPassenger && (
-        <mesh position={[0, 0.65, 0]}>
-          <sphereGeometry args={[0.02, 8, 8]} />
-          <meshBasicMaterial color="#ffd400" />
-        </mesh>
-      )}
     </group>
   )
 }

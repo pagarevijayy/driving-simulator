@@ -1,9 +1,11 @@
 // Obstacle types and helpers for collision detection.
 //
-// Phase 2 scope: parked cars, walls, and curb segments. Cones come later
-// (Phase 4's reverse-S and hill-start use them heavily).
+// Obstacles are metre-based world geometry. Environment-owned objects reuse
+// these bounds for collision without rendering a duplicate primitive.
 
-export type Obstacle =
+import { CURB_CENTER_X, CURB_WIDTH, ROAD_LENGTH } from './road'
+
+export type Obstacle = (
   | {
       id: string
       kind: 'parkedCar'
@@ -36,6 +38,48 @@ export type Obstacle =
       zMax: number
       width: number
     }
+) & { renderedByEnvironment?: boolean }
+
+export const PRACTICE_BOUNDARY_X = 15
+export const PRACTICE_BOUNDARY_LENGTH = ROAD_LENGTH
+export const PRACTICE_GROUND_TREE_POSITIONS = [-1, 1].flatMap((side) =>
+  Array.from({ length: 8 }, (_, index) => ({
+    x: side * 12.4,
+    z: -84 + index * 24,
+  })),
+)
+
+export const FREE_DRIVE_OBSTACLES: Obstacle[] = [
+  ...[-1, 1].map((side) => ({
+    id: `practice-boundary-${side}`,
+    kind: 'wall' as const,
+    x: side * PRACTICE_BOUNDARY_X,
+    z: 0,
+    hx: 0.175,
+    hz: PRACTICE_BOUNDARY_LENGTH / 2,
+    yaw: 0,
+    renderedByEnvironment: true,
+  })),
+  ...PRACTICE_GROUND_TREE_POSITIONS.map((tree, index) => ({
+    id: `practice-tree-${index}`,
+    kind: 'wall' as const,
+    x: tree.x,
+    z: tree.z,
+    hx: 0.24,
+    hz: 0.24,
+    yaw: 0,
+    renderedByEnvironment: true,
+  })),
+  ...[-1, 1].map((side) => ({
+    id: `practice-curb-${side}`,
+    kind: 'curb' as const,
+    x: side * CURB_CENTER_X,
+    zMin: -ROAD_LENGTH / 2,
+    zMax: ROAD_LENGTH / 2,
+    width: CURB_WIDTH,
+    renderedByEnvironment: true,
+  })),
+]
 
 /** Compute a car's 4 world-space corners given its profile and pose. */
 export function carCorners(

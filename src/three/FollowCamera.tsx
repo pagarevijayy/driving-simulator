@@ -24,9 +24,9 @@ export function FollowCamera() {
         perspective.updateProjectionMatrix()
       }
       const driverX = INDIAN_HATCHBACK.width * 0.22
-      const eyeY = INDIAN_HATCHBACK.height * 0.83
-      desired.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY, 0.02))
-      lookAt.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY - 0.02, -INDIAN_HATCHBACK.length * 1.75))
+      const eyeY = INDIAN_HATCHBACK.height * 0.84
+      desired.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY, 0.05))
+      lookAt.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY - 0.8, -INDIAN_HATCHBACK.length * 3))
       camera.position.lerp(desired.current, 1 - Math.pow(0.001, Math.min(dt, 0.1)))
       camera.up.set(0, 1, 0)
       camera.lookAt(lookAt.current)
@@ -55,7 +55,7 @@ export function FollowCamera() {
     camera.position.lerp(desired.current, lerp)
 
     if (mode === 'top') {
-      camera.up.set(0, 0, -1)
+      camera.up.set(-s, 0, -c)
       lookAt.current.set(v.x, 0, v.z)
     } else {
       camera.up.set(0, 1, 0)

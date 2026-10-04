@@ -19,17 +19,17 @@ import { INDIA_CONFIG } from '../sim/config'
 import { resetSim, sim } from '../sim/store'
 import { INDIAN_HATCHBACK } from '../sim/vehicle'
 import { scoreTargetArea } from './ManeuverDrills'
+import { CURB_CENTER_X, CURB_INNER_EDGE_X, CURB_WIDTH, LANE_WIDTH, ROAD_LENGTH } from '../sim/road'
 
 // Layout constants (metres).
-const LANE_WIDTH = 3.5
 const PARKED_CAR_LENGTH = 4.0
 const PARKED_CAR_WIDTH = 1.7
 const PARKING_SPACE_LENGTH = 5.8   // roomy enough for the Altroz with clearance
 const PARKING_SPACE_WIDTH = LANE_WIDTH - 0.4
 
 // World positions.
-const RIGHT_CURB_X = 3.75
-const PARKED_X = RIGHT_CURB_X - 0.25 - PARKED_CAR_WIDTH / 2 - 0.2
+const RIGHT_CURB_X = CURB_CENTER_X
+const PARKED_X = RIGHT_CURB_X - CURB_WIDTH / 2 - PARKED_CAR_WIDTH / 2 - 0.2
 const START_X = -1.4
 const START_Z = -4.8
 const SPACE_CENTER_Z = 2.1
@@ -38,7 +38,7 @@ const SPACE_MAX_Z = SPACE_CENTER_Z + PARKING_SPACE_LENGTH / 2
 const CAR_A_Z = SPACE_CENTER_Z + PARKING_SPACE_LENGTH / 2 + PARKED_CAR_LENGTH / 2
 const CAR_B_Z = SPACE_CENTER_Z - PARKING_SPACE_LENGTH / 2 - PARKED_CAR_LENGTH / 2
 const TARGET_AREA = {
-  x: 0.4 + PARKING_SPACE_WIDTH / 2,
+  x: CURB_INNER_EDGE_X - PARKING_SPACE_WIDTH / 2,
   z: SPACE_CENTER_Z,
   width: PARKING_SPACE_WIDTH,
   length: PARKING_SPACE_LENGTH,
@@ -106,17 +106,17 @@ function makeObstacles(): Obstacle[] {
       id: 'right-curb',
       kind: 'curb',
       x: RIGHT_CURB_X,
-      zMin: -60,
-      zMax: 60,
-      width: 0.5,
+      zMin: -ROAD_LENGTH / 2,
+      zMax: ROAD_LENGTH / 2,
+      width: CURB_WIDTH,
     },
     {
       id: 'left-curb',
       kind: 'curb',
       x: -RIGHT_CURB_X,
-      zMin: -60,
-      zMax: 60,
-      width: 0.5,
+      zMin: -ROAD_LENGTH / 2,
+      zMax: ROAD_LENGTH / 2,
+      width: CURB_WIDTH,
     },
   ]
 }
