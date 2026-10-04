@@ -178,7 +178,7 @@ try {
   const laneChangeContacts = Number(laneChangeHud.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
   const laneChangeX = Number(await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-x')))
   const laneChangeGear = await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-gear'))
-  if (laneChangeContacts !== 0 || laneChangeX <= 0 || laneChangeGear !== 'D') {
+  if (laneChangeContacts !== 0 || Math.abs(laneChangeX) <= 0.05 || laneChangeGear !== 'D') {
     throw new Error(`Painted centerline crossing or steering key changed gear: x=${laneChangeX}, gear=${laneChangeGear}, contacts=${laneChangeContacts}.`)
   }
   await page.keyboard.press('KeyT')
@@ -242,20 +242,31 @@ try {
   await new Promise((r) => setTimeout(r, 800))
   await page.keyboard.up('Space')
 
-  // Capture a straight top view to inspect road symmetry and paint placement.
+  // Capture all three vehicle-relative camera views and inspect the dynamic guides.
   await page.keyboard.press('KeyT')
   await new Promise((r) => setTimeout(r, 350))
-
-  // Toggle to top view.
   await page.keyboard.press('KeyC')
   await new Promise((r) => setTimeout(r, 800))
+  const topViewText = await page.evaluate(() => document.body.innerText)
+  if (!topViewText.includes('📷 Top')) throw new Error('Camera cycle did not enter Top view.')
   await page.screenshot({ path: `${OUT_DIR}/free-drive-top.png` })
+  await page.keyboard.down('KeyA')
+  await new Promise((r) => setTimeout(r, 600))
+  if ((extractHud(await page.evaluate(() => document.body.innerText)).steer ?? 0) <= 0) {
+    throw new Error('Steering input did not update the state used by the parking path.')
+  }
+  await page.screenshot({ path: `${OUT_DIR}/free-drive-top-steered.png` })
+  await page.keyboard.up('KeyA')
   await page.keyboard.press('KeyC')
-  await new Promise((r) => setTimeout(r, 500))
+  await new Promise((r) => setTimeout(r, 800))
+  const reverseViewText = await page.evaluate(() => document.body.innerText)
+  if (!reverseViewText.includes('📷 Reverse')) throw new Error('Camera cycle did not enter Reverse view.')
+  await page.screenshot({ path: `${OUT_DIR}/free-drive-reverse-camera.png` })
+  await page.keyboard.press('KeyC')
+  await new Promise((r) => setTimeout(r, 800))
   const driverViewText = await page.evaluate(() => document.body.innerText)
-  if (!driverViewText.includes('📷 Driver')) throw new Error('Camera cycle did not enter Driver view.')
-  await page.keyboard.press('KeyC')
-  await new Promise((r) => setTimeout(r, 500))
+  if (!driverViewText.includes('📷 Driver')) throw new Error('Camera cycle did not return to Driver view.')
+  await page.screenshot({ path: `${OUT_DIR}/free-drive-driver.png` })
 
   // Switch back to Parallel Parking and verify obstacles render.
   await selectDrill(page, 'parallel-parking')

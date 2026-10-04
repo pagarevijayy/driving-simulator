@@ -70,7 +70,7 @@ export function toggleDriveReverse(): boolean {
   return requestGearChange(gear === 'D' ? 'R' : 'D')
 }
 
-export type CameraId = 'chase' | 'top' | 'driver'
+export type CameraId = 'driver' | 'top' | 'reverse'
 
 export interface TargetArea {
   x: number
@@ -130,7 +130,7 @@ export const useUI = create<UIState>((set) => ({
   gear: 'P',
   brake: false,
   reverse: false,
-  camera: 'chase',
+  camera: 'driver',
   resetCount: 0,
   started: false,
   mode: 'practice',
@@ -150,7 +150,7 @@ export const useUI = create<UIState>((set) => ({
   setReverse: (b) => set({ reverse: b }),
   cycleCamera: () =>
     set((s) => {
-      const order: CameraId[] = ['chase', 'top', 'driver']
+      const order: CameraId[] = ['driver', 'top', 'reverse']
       const i = order.indexOf(s.camera)
       return { camera: order[(i + 1) % order.length] }
     }),

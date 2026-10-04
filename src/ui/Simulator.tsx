@@ -108,10 +108,10 @@ export default function Simulator({ onExit }: Props) {
             onClick={handleCamera}
             disabled={mode === 'exam'}
             className="rounded-lg bg-black/60 px-2.5 py-2 text-sm text-white backdrop-blur hover:bg-black/80 sm:px-3"
-            title={mode === 'exam' ? 'Driver view is fixed in Exam mode' : 'Cycle camera (C)'}
+            title={mode === 'exam' ? 'Driver view is fixed in Exam mode' : 'Cycle Driver, Top and Reverse cameras (C)'}
             aria-label={`Camera: ${camera}`}
           >
-            <span aria-hidden="true">📷</span><span className="hidden sm:inline"> {camera === 'chase' ? 'Chase' : camera === 'top' ? 'Top' : 'Driver'}</span>
+            <span aria-hidden="true">📷</span><span className="hidden sm:inline"> {camera === 'driver' ? 'Driver' : camera === 'top' ? 'Top' : 'Reverse'}</span>
           </button>
           <button
             onClick={handleReset}

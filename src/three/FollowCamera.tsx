@@ -1,5 +1,4 @@
-// Chase camera: follows behind and above the car, with a subtle lag.
-// Top camera: bird's eye view directly above.
+// Three vehicle-relative views: RHD driver, car-aligned top, and rear camera.
 
 import { useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
@@ -23,10 +22,27 @@ export function FollowCamera() {
         perspective.fov = 76
         perspective.updateProjectionMatrix()
       }
-      const driverX = INDIAN_HATCHBACK.width * 0.22
-      const eyeY = INDIAN_HATCHBACK.height * 0.84
-      desired.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY, 0.05))
-      lookAt.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY - 0.8, -INDIAN_HATCHBACK.length * 3))
+      const driverX = INDIAN_HATCHBACK.width * 0.14
+      const eyeY = INDIAN_HATCHBACK.height * 0.98
+      // Sit behind the steering wheel, with the wheel/dash in the lower view
+      // and the forward sightline clear through the windshield.
+      desired.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY, 0.55))
+      lookAt.current.copy(vehiclePoint(v.x, v.z, v.heading, driverX, eyeY - 0.12, -INDIAN_HATCHBACK.length * 3))
+      camera.position.lerp(desired.current, 1 - Math.pow(0.001, Math.min(dt, 0.1)))
+      camera.up.set(0, 1, 0)
+      camera.lookAt(lookAt.current)
+      return
+    }
+
+    if (mode === 'reverse') {
+      const perspective = camera as THREE.PerspectiveCamera
+      if (perspective.fov !== 88) {
+        perspective.fov = 88
+        perspective.updateProjectionMatrix()
+      }
+      const cameraY = Math.max(1.15, INDIAN_HATCHBACK.height * 0.72)
+      desired.current.copy(vehiclePoint(v.x, v.z, v.heading, 0, cameraY, INDIAN_HATCHBACK.length * 0.48))
+      lookAt.current.copy(vehiclePoint(v.x, v.z, v.heading, 0, 0.42, INDIAN_HATCHBACK.length * 0.48 + 9))
       camera.position.lerp(desired.current, 1 - Math.pow(0.001, Math.min(dt, 0.1)))
       camera.up.set(0, 1, 0)
       camera.lookAt(lookAt.current)
@@ -34,18 +50,18 @@ export function FollowCamera() {
     }
 
     const perspective = camera as THREE.PerspectiveCamera
-    if (perspective.fov !== 55) {
-      perspective.fov = 55
+    if (perspective.fov !== 48) {
+      perspective.fov = 48
       perspective.updateProjectionMatrix()
     }
 
     // Forward vector (world, XZ) = (-sin(heading), -cos(heading)).
     // Behind vector = opposite of forward = (+sin(heading), +cos(heading)).
-    // The chase camera sits BEHIND the car, so it uses the behind vector.
+    // Top view remains aligned with the vehicle's forward axis.
     const s = Math.sin(v.heading)
     const c = Math.cos(v.heading)
-    const oy = mode === 'chase' ? 4.2 : 22
-    const oz = mode === 'chase' ? 6.5 : 0.01
+    const oy = 18
+    const oz = 0.01
 
     const wx = v.x + oz * s
     const wz = v.z + oz * c
@@ -54,19 +70,8 @@ export function FollowCamera() {
     const lerp = 1 - Math.pow(0.001, Math.min(dt, 0.1))
     camera.position.lerp(desired.current, lerp)
 
-    if (mode === 'top') {
-      camera.up.set(-s, 0, -c)
-      lookAt.current.set(v.x, 0, v.z)
-    } else {
-      camera.up.set(0, 1, 0)
-      // Look AHEAD of the car along the forward vector.
-      const lookForward = 1.2
-      lookAt.current.set(
-        v.x + -Math.sin(v.heading) * lookForward,
-        v.y + 0.8,
-        v.z + -Math.cos(v.heading) * lookForward,
-      )
-    }
+    camera.up.set(-s, 0, -c)
+    lookAt.current.set(v.x, 0, v.z)
 
     camera.lookAt(lookAt.current)
   })

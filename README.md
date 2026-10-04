@@ -22,7 +22,7 @@ left-side traffic, metric units, Practice/Exam modes, and keyboard/touch input.
 - [x] Steering (A / D or Arrow Left / Right)
 - [x] Braking (Space or S)
 - [x] Recycled Free Drive road/scenery tiles for long-distance driving
-- [x] Chase, car-aligned top-down, and RHD driver cameras
+- [x] RHD driver, car-aligned top-down, and rear reverse cameras
 - [x] Reset (`T` or Reset button) without overlapping Reverse (`R`)
 - [x] TypeScript `tsc --noEmit` clean
 - [x] No console/page errors in browser smoke test
@@ -38,7 +38,7 @@ left-side traffic, metric units, Practice/Exam modes, and keyboard/touch input.
 | `Space`                | Brake                   |
 | `R`                    | Toggle Drive / Reverse (safe low speed only) |
 | `T`                    | Reset current drill     |
-| `C`                    | Cycle chase/top/driver camera |
+| `C`                    | Cycle Driver/Top/Reverse cameras |
 | Gear selector          | Select P / R / N / D (safe low speed only) |
 
 Free Drive starts in **D**. Press `R` to select Reverse, then use `W` / `↑` to reverse. Press `R` again to return to Drive. Shifts are accepted below 1 km/h.
@@ -83,7 +83,7 @@ npm run build
 ### Smoke test
 
 A headless browser test verifies app load, driving inputs, distinct Reverse/reset
-keys, Free Drive curb contact, driver-camera cycle, parking contact/results,
+keys, Free Drive curb contact, Driver/Top/Reverse camera cycle and overlays, parking contact/results,
 Exam freeze/retry, Hill Start rollback, and mobile touch controls.
 
 ```bash

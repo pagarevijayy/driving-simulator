@@ -35,7 +35,7 @@ export function DrillSelector() {
     setActiveDrill(activeId)
     setMode(nextMode)
     sim.isTestMode = nextMode === 'exam'
-    useUI.getState().setCamera(nextMode === 'exam' ? 'driver' : 'chase')
+    useUI.getState().setCamera('driver')
   }
 
   return (

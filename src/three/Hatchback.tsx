@@ -25,6 +25,7 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
   const steerWheel = useRef<THREE.Group>(null!)
   const roof = useRef<THREE.Mesh>(null!)
   const headliner = useRef<THREE.Mesh>(null!)
+  const hood = useRef<THREE.Mesh>(null!)
 
   const bodyLen = profile.length
   const bodyWid = profile.width
@@ -68,6 +69,7 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
     const showRoof = useUI.getState().camera !== 'driver'
     if (roof.current) roof.current.visible = showRoof
     if (headliner.current) headliner.current.visible = showRoof
+    if (hood.current) hood.current.visible = showRoof
   })
 
   return (
@@ -182,7 +184,7 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
       </mesh>
 
       {/* Hood (front top) */}
-      <RoundedBox args={[bodyWid * 0.9, 0.045, bodyLen * 0.24]} radius={0.04} smoothness={4} position={[0, wheelRadius + 0.62, bodyLen * 0.32]} castShadow>
+      <RoundedBox ref={hood} args={[bodyWid * 0.9, 0.045, bodyLen * 0.24]} radius={0.04} smoothness={4} position={[0, wheelRadius + 0.62, bodyLen * 0.32]} castShadow>
         <meshStandardMaterial color={profile.color} metalness={0.42} roughness={0.36} />
       </RoundedBox>
 
