@@ -80,46 +80,96 @@ try {
   console.log('Canvas rendered.')
 
   // Let it render a few frames.
-  await new Promise((r) => setTimeout(r, 1500))
+  await new Promise((r) => setTimeout(r, 1000))
 
-  // Click "Start Practicing" might already be in sim; press 4 for D gear,
-  // then hold W to accelerate, then steer with A.
+  // Dismiss the onboarding overlay if present.
+  await page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll('button'))
+    const btn = buttons.find((b) => b.textContent?.includes('Got it'))
+    btn?.click()
+  })
+  await new Promise((r) => setTimeout(r, 300))
+  console.log('Onboarding dismissed.')
+
+  // Switch to Parallel Parking drill.
+  await page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll('button'))
+    const btn = buttons.find((b) => b.textContent?.includes('Parallel Parking'))
+    btn?.click()
+  })
+  await new Promise((r) => setTimeout(r, 500))
+  console.log('Switched to Parallel Parking.')
+
+  // Switch back to Free Drive for the driving test.
+  await page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll('button'))
+    const btn = buttons.find((b) => b.textContent?.includes('Free Drive'))
+    btn?.click()
+  })
+  await new Promise((r) => setTimeout(r, 500))
+
+  // Free Drive starts in D gear now. Hold W to accelerate.
   await page.focus('body')
-  await page.keyboard.down('Digit4') // D gear
-  await new Promise((r) => setTimeout(r, 100))
-  await page.keyboard.up('Digit4')
   await page.keyboard.down('KeyW') // accelerate
-  await new Promise((r) => setTimeout(r, 1500))
+  await new Promise((r) => setTimeout(r, 2000))
 
-  // Capture mid-drive state BEFORE any reset.
+  // Capture mid-drive state.
   const hudText = await page.evaluate(() => document.body.innerText)
-  console.log('--- HUD text (mid-drive) ---')
-  console.log(hudText.slice(0, 500))
+  console.log('--- HUD text (mid-drive, free drive) ---')
+  console.log(hudText.slice(0, 600))
 
   const midHud = extractHud(hudText)
   console.log('Mid-drive speed km/h:', midHud.speed)
   console.log('Mid-drive gear:', midHud.gear)
 
-  await page.screenshot({ path: `${OUT_DIR}/driving.png` })
-  console.log('Mid-drive screenshot saved.')
+  await page.screenshot({ path: `${OUT_DIR}/free-drive.png` })
+  console.log('Free drive screenshot saved.')
 
-  await page.keyboard.down('KeyA') // steer left
-  await new Promise((r) => setTimeout(r, 1200))
+  // Steer and verify steering angle is non-zero.
+  await page.keyboard.down('KeyA') // steer left (negative steer)
+  await new Promise((r) => setTimeout(r, 1000))
+  const steerHud = extractHud(await page.evaluate(() => document.body.innerText))
+  console.log('Steering angle after A:', steerHud.steer)
   await page.keyboard.up('KeyA')
-  await new Promise((r) => setTimeout(r, 300))
-  await page.keyboard.down('Space') // brake
-  await new Promise((r) => setTimeout(r, 600))
-  await page.keyboard.up('Space')
   await page.keyboard.up('KeyW')
+  await page.keyboard.down('Space') // brake
+  await new Promise((r) => setTimeout(r, 800))
+  await page.keyboard.up('Space')
 
-  // Toggle camera.
+  // Toggle to top view.
   await page.keyboard.press('KeyC')
   await new Promise((r) => setTimeout(r, 800))
-  await page.screenshot({ path: `${OUT_DIR}/top.png` })
+  await page.screenshot({ path: `${OUT_DIR}/free-drive-top.png` })
+
+  // Switch back to Parallel Parking and verify obstacles render.
+  await page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll('button'))
+    const btn = buttons.find((b) => b.textContent?.includes('Parallel Parking'))
+    btn?.click()
+  })
+  await new Promise((r) => setTimeout(r, 1000))
+  await page.screenshot({ path: `${OUT_DIR}/parallel-parking.png` })
+  console.log('Parallel parking screenshot saved.')
+
+  // In parallel parking, the car starts in R gear. Hold S to reverse.
+  await page.keyboard.down('KeyS') // reverse
+  await new Promise((r) => setTimeout(r, 2000))
+  const ppHud = extractHud(await page.evaluate(() => document.body.innerText))
+  console.log('Parallel parking reverse speed:', ppHud.speed, 'gear:', ppHud.gear)
+  await page.screenshot({ path: `${OUT_DIR}/parallel-reversing.png` })
+
+  // Steer while reversing to test collision.
+  await page.keyboard.down('KeyA') // steer
+  await new Promise((r) => setTimeout(r, 1500))
+  await page.keyboard.up('KeyA')
+  await page.keyboard.up('KeyS')
+  await page.keyboard.down('Space')
+  await new Promise((r) => setTimeout(r, 600))
+  await page.keyboard.up('Space')
 
   // Reset.
   await page.keyboard.press('KeyR')
-  await new Promise((r) => setTimeout(r, 400))
+  await new Promise((r) => setTimeout(r, 500))
   await page.screenshot({ path: `${OUT_DIR}/after-reset.png` })
 
   // Also grab canvas dimensions as a sanity check.

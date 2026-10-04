@@ -1,23 +1,22 @@
-// Simple bicycle-model kinematics. Not physics-accurate, but geometrically
-// correct: steering angle + speed produce an actual turning radius, and the
-// car can make mistakes. This is intentional per §21 — the learner must be
-// able to fail.
+// Vehicle dynamics. Pure function: takes state + input, returns new state.
+// Kinematics use this sim's convention: +heading is LEFT. To keep the code
+// honest, the steering input is also signed with +1 = LEFT and -1 = RIGHT.
 
 import type { VehicleProfile, VehicleState, Gear } from './vehicle'
 
-const MAX_STEERING_RATE = 3.2        // rad/s, how fast the steering can move
-const MAX_ACCEL = 6.5                // m/s^2, forward
-const MAX_BRAKE_DECEL = 10.0         // m/s^2, braking (strong, for realism)
-const MAX_REVERSE_ACCEL = 3.0        // m/s^2, reverse
-const ROLL_RESISTANCE = 0.4          // m/s^2 natural decel when no input
-const ENGINE_BRAKE = 2.0             // m/s^2 when coasting in gear
+const MAX_STEERING_RATE = 3.2        // rad/s
+const MAX_ACCEL = 6.5                // m/s^2
+const MAX_BRAKE_DECEL = 10.0         // m/s^2
+const MAX_REVERSE_ACCEL = 3.0        // m/s^2
+const ROLL_RESISTANCE = 0.4          // m/s^2
+const ENGINE_BRAKE = 2.0             // m/s^2
 
 export interface DriveInput {
   accelerator: number   // 0..1
   brake: number         // 0..1
   reverse: number       // 0..1
-  steer: number         // -1..1, +1 = left (matches steeringAngle sign)
-  gear: Gear            // P/R/N/D
+  steer: number         // -1..1, +1 = left (pressing A), -1 = right (pressing D)
+  gear: Gear
 }
 
 export function stepVehicle(
@@ -50,7 +49,6 @@ export function stepVehicle(
   const inNeutral = input.gear === 'N'
   const parked = input.gear === 'P'
 
-  // Braking applies in any gear that has power (D or R).
   if (input.brake > 0 && !parked) {
     brakeApplied = true
     if (velocity > 0) {
@@ -60,38 +58,31 @@ export function stepVehicle(
     }
   }
 
-  // Forward drive
   if (allowForward && !brakeApplied) {
     velocity += input.accelerator * MAX_ACCEL * dt
     if (velocity > maxForward) velocity = maxForward
   }
-  // Reverse drive
   if (allowReverse && !brakeApplied) {
     velocity -= input.reverse * MAX_REVERSE_ACCEL * dt
     if (velocity < -maxReverse) velocity = -maxReverse
   }
-  // Parked: locked.
-  if (parked) {
-    velocity = 0
-  }
-  // Neutral: no drive force, only rolling/engine resistance.
+  if (parked) velocity = 0
   if (inNeutral && !brakeApplied) {
     velocity = applyRolling(velocity, ROLL_RESISTANCE, dt)
   }
-  // In D/R, if coasting (no accel, no brake, no reverse), apply engine brake.
   if ((allowForward || allowReverse) && !brakeApplied && velocity !== 0) {
     const wantsMotion =
       (allowForward && velocity > 0 && input.accelerator > 0) ||
       (allowReverse && velocity < 0 && input.reverse > 0)
-    if (!wantsMotion) {
-      velocity = applyRolling(velocity, ENGINE_BRAKE, dt)
-    }
+    if (!wantsMotion) velocity = applyRolling(velocity, ENGINE_BRAKE, dt)
   }
 
   // --- Kinematics (bicycle model) ---
+  // Forward vector in this sim's convention:
+  //   forward = (-sin(heading), -cos(heading))
+  // Positive heading is LEFT. Positive steeringAngle is also LEFT, so the
+  // yaw update can stay positive when the car is moving forward.
   const wheelbase = profile.wheelbase
-  // Turning radius: R = wheelbase / tan(steer). Positive steer (left)
-  // turns the car left.
   let x = state.x
   let z = state.z
   let heading = state.heading
@@ -101,29 +92,15 @@ export function stepVehicle(
     const turnRadius = wheelbase / Math.tan(steeringAngle)
     const yawRate = velocity / turnRadius
     heading += yawRate * dt
-    // Integrate position along heading. Positive heading (clockwise from +Y)
-    // means forward vector rotates from -Z toward -X in three.js convention.
-    // We define heading=0 as facing -Z; increasing heading rotates toward -X
-    // (i.e. turn right in world view looking down +Y). Since positive steer
-    // is "left" (counterclockwise around -Y when viewed from above... in
-    // three.js with +Y up and -Z forward, positive steer turns the car
-    // toward +X direction of motion — the standard "left" from the driver's
-    // viewpoint seated on the right of an RHD car facing -Z).
-    //
-    // To keep signs clean: forward = (-sin(heading), -cos(heading)).
-    // When heading increases, forward rotates toward -X — a LEFT turn.
-    // So positive steeringAngle produces positive yawRate => LEFT turn. ✓
     x += -Math.sin(heading) * velocity * dt
     z += -Math.cos(heading) * velocity * dt
   } else if (Math.abs(velocity) > 1e-4) {
-    // Straight line
     x += -Math.sin(heading) * velocity * dt
     z += -Math.cos(heading) * velocity * dt
   }
 
-  // Front wheels rotate with velocity; rear wheels same rate (arcade simplification).
   const wheelRadius = 0.3
-  wheelSpin = state.wheelSpin + (velocity / wheelRadius) * dt
+  wheelSpin += (velocity / wheelRadius) * dt
 
   return {
     x,

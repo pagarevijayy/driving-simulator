@@ -1,9 +1,14 @@
 // Simulator UI: Canvas + HUD overlay + controls hint + reset/camera buttons.
 
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Scene } from '../three/Scene'
 import { useKeyboardControls } from './useKeyboardControls'
-import { useUI } from '../sim/store'
+import { useUI, sim } from '../sim/store'
+import { DrillSelector } from './DrillSelector'
+import { OnboardingOverlay } from './OnboardingOverlay'
+import { ParallelParkingDrill } from '../drills/ParallelParkingDrill'
+import { FreeDriveDrill } from '../drills/FreeDriveDrill'
+import type { CoachingInstruction } from '../drills/DrivingDrill'
 
 interface Props {
   onExit: () => void
@@ -37,7 +42,8 @@ export default function Simulator({ onExit }: Props) {
         <Scene />
       </div>
 
-      {/* Top-left: title + exit */}
+      <OnboardingOverlay />
+
       <div className="pointer-events-none absolute top-0 left-0 right-0 flex items-start justify-between p-4">
         <div className="pointer-events-auto flex items-center gap-3">
           <button
@@ -53,6 +59,7 @@ export default function Simulator({ onExit }: Props) {
               India · RHD · Left-side traffic · Metric
             </div>
           </div>
+          <DrillSelector />
         </div>
 
         <div className="pointer-events-auto flex gap-2">
@@ -73,7 +80,6 @@ export default function Simulator({ onExit }: Props) {
         </div>
       </div>
 
-      {/* Bottom-left: gauges */}
       <div className="pointer-events-none absolute bottom-4 left-4 flex items-end gap-3">
         <Gauge
           label="Speed"
@@ -81,7 +87,7 @@ export default function Simulator({ onExit }: Props) {
           unit="km/h"
           big
         />
-        <Gauge label="Steering" value={`${steeringDeg.toFixed(0)}°`} unit="" />
+        <Gauge label="Steering" value={steeringDeg.toFixed(0) + '°'} unit="" />
         <GearIndicator gear={gear} className={gearColor[gear]} />
         {brake && (
           <div className="rounded-lg bg-rose-600/90 px-3 py-2 text-xs font-bold text-white">
@@ -95,7 +101,6 @@ export default function Simulator({ onExit }: Props) {
         )}
       </div>
 
-      {/* Bottom-right: controls hint */}
       <div className="pointer-events-none absolute bottom-4 right-4 rounded-xl bg-black/60 p-3 text-xs text-white/85 backdrop-blur">
         <div className="mb-2 font-semibold text-white">Controls</div>
         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
@@ -110,9 +115,34 @@ export default function Simulator({ onExit }: Props) {
         </div>
       </div>
 
-      {/* Drill banner (Phase 1) */}
-      <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-4 py-1.5 text-xs text-white/80 backdrop-blur">
-        Free Drive — Phase 2 adds Parallel Parking
+      <CoachingBanner />
+    </div>
+  )
+}
+
+function CoachingBanner() {
+  const [instruction, setInstruction] = useState<CoachingInstruction | null>(null)
+  useEffect(() => {
+    const check = () => {
+      const v = sim.vehicle
+      const activeDrill =
+        sim.drillId === 'parallel-parking' ? ParallelParkingDrill : FreeDriveDrill
+      setInstruction(activeDrill.getCoaching(v))
+    }
+    check()
+    const interval = window.setInterval(check, 500)
+    return () => clearInterval(interval)
+  }, [])
+  if (!instruction) return null
+  return (
+    <div className="pointer-events-none absolute top-16 left-1/2 w-full max-w-2xl -translate-x-1/2 px-4">
+      <div className="rounded-xl bg-black/70 px-4 py-3 text-sm text-white backdrop-blur">
+        <div className="font-semibold text-emerald-300">
+          🧭 {instruction.what}
+        </div>
+        {instruction.why && (
+          <div className="mt-1 text-xs text-white/60">{instruction.why}</div>
+        )}
       </div>
     </div>
   )
@@ -131,23 +161,23 @@ function Gauge({
 }) {
   return (
     <div
-      className={`rounded-xl bg-black/60 backdrop-blur ${
-        big ? 'px-5 py-3' : 'px-3 py-2'
-      }`}
+      className={
+        'rounded-xl bg-black/60 backdrop-blur ' +
+        (big ? 'px-5 py-3' : 'px-3 py-2')
+      }
     >
       <div className="text-[10px] uppercase tracking-wider text-white/60">
         {label}
       </div>
       <div
-        className={`font-mono font-bold leading-none text-white ${
-          big ? 'text-4xl' : 'text-2xl'
-        }`}
+        className={
+          'font-mono font-bold leading-none text-white ' +
+          (big ? 'text-4xl' : 'text-2xl')
+        }
       >
         {value}
         {unit && (
-          <span className="ml-1 text-xs font-normal text-white/60">
-            {unit}
-          </span>
+          <span className="ml-1 text-xs font-normal text-white/60">{unit}</span>
         )}
       </div>
     </div>
@@ -163,11 +193,13 @@ function GearIndicator({
 }) {
   return (
     <div className="flex flex-col items-center rounded-xl bg-black/60 px-4 py-2 backdrop-blur">
-      <div className="text-[10px] uppercase tracking-wider text-white/60">
-        Gear
-      </div>
+      <div className="text-[10px] uppercase tracking-wider text-white/60">Gear</div>
       <div
-        className={`mt-1 flex h-10 w-10 items-center justify-center rounded-lg ${className} text-xl font-bold text-white`}
+        className={
+          'mt-1 flex h-10 w-10 items-center justify-center rounded-lg ' +
+          className +
+          ' text-xl font-bold text-white'
+        }
       >
         {gear}
       </div>

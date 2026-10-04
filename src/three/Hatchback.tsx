@@ -21,7 +21,6 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
   const wheelRR = useRef<THREE.Group>(null!)
   const steerFL = useRef<THREE.Group>(null!)
   const steerFR = useRef<THREE.Group>(null!)
-  const steerWheel = useRef<THREE.Mesh>(null!)
 
   const bodyLen = profile.length
   const bodyWid = profile.width
@@ -43,9 +42,8 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
     }
     if (steerFL.current) steerFL.current.rotation.y = v.steeringAngle
     if (steerFR.current) steerFR.current.rotation.y = v.steeringAngle
-    // All wheels spin together (arcade simplification). Set absolute
-    // rotation on the spin GROUP (not the tire mesh, which has a
-    // base rotation.x = π/2 to orient the cylinder along Z).
+    // All wheels spin together (arcade simplification). Spin the tire mesh
+    // itself so the wheel body does not wobble.
     const spin = v.wheelSpin
     const setSpin = (g: THREE.Group | null) => {
       if (g) g.rotation.x = spin
@@ -54,10 +52,6 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
     setSpin(wheelFR.current)
     setSpin(wheelRL.current)
     setSpin(wheelRR.current)
-    // Steering wheel rotates with the steering angle (visual only).
-    if (steerWheel.current) {
-      steerWheel.current.rotation.z = -v.steeringAngle * 4
-    }
   })
 
   return (
@@ -179,16 +173,6 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
       <DriverSeat x={bodyWid * 0.22} />
       {/* Passenger seat — LEFT */}
       <DriverSeat x={-bodyWid * 0.22} isPassenger />
-
-      {/* Steering wheel — RIGHT side (RHD). */}
-      <mesh
-        ref={steerWheel}
-        position={[bodyWid * 0.22, wheelRadius + 0.82, bodyLen * 0.22]}
-        rotation={[0, 0, Math.PI / 2]}
-      >
-        <torusGeometry args={[0.22, 0.035, 10, 24]} />
-        <meshStandardMaterial color="#1a1a1e" roughness={0.6} />
-      </mesh>
 
       {/* Front wheels (left/right) */}
       <Wheel
@@ -329,15 +313,10 @@ function Wheel({
     <group position={[x, wheelRadius, z]}>
       <group ref={steerRef}>
         <group ref={groupRef}>
-          {/* Tire — rotated 90° around X so it rolls forward (-Z). */}
-          <mesh
-            rotation={[Math.PI / 2, 0, 0]}
-            castShadow
-          >
+          <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
             <cylinderGeometry args={[wheelRadius, wheelRadius, wheelWidth, 20]} />
             <meshStandardMaterial color="#141416" roughness={0.85} />
           </mesh>
-          {/* Hub */}
           <mesh rotation={[Math.PI / 2, 0, 0]}>
             <cylinderGeometry
               args={[wheelRadius * 0.5, wheelRadius * 0.5, wheelWidth + 0.02, 16]}

@@ -5,31 +5,55 @@
 import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { stepVehicle, type DriveInput } from '../sim/physics'
+import { computeCollisions } from '../sim/collision'
 import { INDIAN_HATCHBACK } from '../sim/vehicle'
-import { input, sim, useUI, resetSim } from '../sim/store'
-import { FreeDriveDrill } from '../drills/DrivingDrill'
+import { input, sim, useUI } from '../sim/store'
+import type { DrivingDrill } from '../drills/DrivingDrill'
+import { FreeDriveDrill } from '../drills/FreeDriveDrill'
+import { ParallelParkingDrill } from '../drills/ParallelParkingDrill'
 
 const UI_UPDATE_INTERVAL = 0.1 // seconds (10 Hz)
 
+// Active drill registry. The DrillSelector swaps between these.
+const DRILLS: Record<string, DrivingDrill> = {
+  'free-drive': FreeDriveDrill,
+  'parallel-parking': ParallelParkingDrill,
+}
+
+let activeDrill: DrivingDrill = FreeDriveDrill
+
+export function setActiveDrill(id: string): void {
+  const drill = DRILLS[id]
+  if (drill) {
+    activeDrill = drill
+    activeDrill.setup()
+  }
+}
+
 export function SimulationLoop() {
   const uiTimer = useRef(0)
-  const drill = useRef(FreeDriveDrill)
   const lastReset = useRef(0)
+
+  // Init drill on mount.
+  useEffect(() => {
+    activeDrill = DRILLS[sim.drillId] ?? FreeDriveDrill
+    activeDrill.setup()
+  }, [])
 
   // Reset on reset request.
   const resetCount = useUI((s) => s.resetCount)
   useEffect(() => {
     if (resetCount !== lastReset.current) {
       lastReset.current = resetCount
-      resetSim()
-      drill.current.reset()
+      // If the current drill has a custom reset, use it; otherwise use the
+      // default resetSim with the drill's starting config.
+      if (sim.drillId === 'parallel-parking') {
+        ParallelParkingDrill.reset()
+      } else {
+        FreeDriveDrill.reset()
+      }
     }
   }, [resetCount])
-
-  // Init drill.
-  useEffect(() => {
-    drill.current.setup()
-  }, [])
 
   useFrame((_, dt) => {
     const clampedDt = Math.min(dt, 1 / 20) // avoid huge steps on lag
@@ -43,8 +67,13 @@ export function SimulationLoop() {
     }
     const next = stepVehicle(v, drive, INDIAN_HATCHBACK, clampedDt)
     Object.assign(sim.vehicle, next)
+
+    // Advance the drill.
+    activeDrill.update(sim.vehicle, clampedDt)
     sim.time += clampedDt
-    drill.current.update(sim.vehicle, clampedDt)
+
+    // Run collision detection (writes into sim.collisionContacts / curbDist).
+    computeCollisions(sim.vehicle, INDIAN_HATCHBACK, sim.obstacles)
 
     // HUD throttled update.
     uiTimer.current += dt
@@ -61,3 +90,6 @@ export function SimulationLoop() {
 
   return null
 }
+
+// Expose drill list for the selector.
+export const DRILL_LIST = Object.values(DRILLS)

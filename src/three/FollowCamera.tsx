@@ -16,11 +16,9 @@ export function FollowCamera() {
     const mode = useUI.getState().camera
     const v = sim.vehicle
 
-    // Compute desired camera position from vehicle position + heading.
-    // Vehicle forward in world = (-sin(heading), -cos(heading)) on XZ.
-    // The chase camera sits BEHIND the car, which is the opposite of
-    // forward: behind vector = (+sin(heading), +cos(heading)).
-    // This keeps the camera behind the car regardless of heading.
+    // Forward vector (world, XZ) = (-sin(heading), -cos(heading)).
+    // Behind vector = opposite of forward = (+sin(heading), +cos(heading)).
+    // The chase camera sits BEHIND the car, so it uses the behind vector.
     const s = Math.sin(v.heading)
     const c = Math.cos(v.heading)
     const oy = mode === 'chase' ? 4.2 : 22
@@ -30,14 +28,13 @@ export function FollowCamera() {
     const wz = v.z + oz * c
     desired.current.set(wx, v.y + oy, wz)
 
-    // Smoothly interpolate camera position.
     const lerp = 1 - Math.pow(0.001, Math.min(dt, 0.1))
     camera.position.lerp(desired.current, lerp)
 
-    // Look slightly ahead of the car, or straight down in top mode.
     if (mode === 'top') {
       lookAt.current.set(v.x, 0, v.z)
     } else {
+      // Look AHEAD of the car along the forward vector.
       const lookForward = 1.2
       lookAt.current.set(
         v.x + -Math.sin(v.heading) * lookForward,

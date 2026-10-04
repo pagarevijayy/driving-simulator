@@ -5,6 +5,8 @@ import { Sky } from '@react-three/drei'
 import { Environment } from './Environment'
 import { Hatchback } from './Hatchback'
 import { FollowCamera } from './FollowCamera'
+import { Obstacles } from './Obstacles'
+import { CollisionOverlays, ParkingSpaceOverlay } from './CollisionOverlays'
 import { SimulationLoop } from '../sim/SimulationLoop'
 
 export function Scene() {
@@ -30,7 +32,10 @@ export function Scene() {
         mieDirectionalG={0.8}
       />
       <Environment />
+      <Obstacles />
+      <ParkingSpaceOverlay />
       <Hatchback />
+      <CollisionOverlays />
       <FollowCamera />
       <SimulationLoop />
     </Canvas>

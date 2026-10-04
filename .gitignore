@@ -8,3 +8,8 @@ build/
 .env.*
 !.env.example
 .smoke/
+coverage/
+.idea/
+.vscode/
+*.tsbuildinfo
+.openclaw/
