@@ -16,6 +16,7 @@ export interface VehicleProfile {
   maxSpeedKmh: number
   maxReverseKmh: number
   maxSteeringAngleDeg: number
+  steeringWheelRatio: number // steering-wheel rotation / road-wheel rotation
   color: string      // primary body colour
   accentColor: string
 }
@@ -36,6 +37,7 @@ export const TATA_ALTROZ: VehicleProfile = {
   maxSpeedKmh: 140,
   maxReverseKmh: 25,
   maxSteeringAngleDeg: 35,
+  steeringWheelRatio: 10,
   color: '#e8452f',
   accentColor: '#1a2028',
 }

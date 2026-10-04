@@ -262,6 +262,15 @@ try {
   const reverseViewText = await page.evaluate(() => document.body.innerText)
   if (!reverseViewText.includes('📷 Reverse')) throw new Error('Camera cycle did not enter Reverse view.')
   await page.screenshot({ path: `${OUT_DIR}/free-drive-reverse-camera.png` })
+  await page.keyboard.press('KeyR')
+  await page.keyboard.down('KeyA')
+  await new Promise((r) => setTimeout(r, 600))
+  if ((extractHud(await page.evaluate(() => document.body.innerText)).steer ?? 0) <= 0) {
+    throw new Error('Reverse steering did not update the canonical steering state.')
+  }
+  await page.screenshot({ path: `${OUT_DIR}/free-drive-reverse-steered.png` })
+  await page.keyboard.up('KeyA')
+  await page.keyboard.press('KeyR')
   await page.keyboard.press('KeyC')
   await new Promise((r) => setTimeout(r, 800))
   const driverViewText = await page.evaluate(() => document.body.innerText)

@@ -1,5 +1,6 @@
 // RHD Indian hatchback built from primitives. All four wheels rotate from
-// the sim's wheelSpin; steering angle is applied to front wheels.
+// the sim's wheelSpin; Ackermann front-wheel angles derive from the canonical
+// vehicle steeringAngle, and the cockpit wheel uses the same state.
 // Driver seat + steering wheel are on the RIGHT side (per §3, RHD).
 
 import { useEffect, useMemo, useRef, type RefObject } from 'react'
@@ -51,8 +52,9 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
       root.current.position.set(v.x, v.y, v.z)
       root.current.rotation.y = v.heading
     }
-    if (steerFL.current) steerFL.current.rotation.y = v.steeringAngle
-    if (steerFR.current) steerFR.current.rotation.y = v.steeringAngle
+    const wheelSteering = ackermannSteering(v.steeringAngle, profile)
+    if (steerFL.current) steerFL.current.rotation.y = wheelSteering.right
+    if (steerFR.current) steerFR.current.rotation.y = wheelSteering.left
     // Steering and rolling are separate pivots: yaw about Y, then roll about X.
     const spin = v.wheelSpin
     const setSpin = (g: THREE.Group | null) => {
@@ -62,9 +64,10 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
     setSpin(wheelFR.current)
     setSpin(wheelRL.current)
     setSpin(wheelRR.current)
-    // Steering wheel rotates with the steering angle (visual only).
+    // The cockpit wheel follows the canonical road-wheel angle through the
+    // profile's steering ratio and returns automatically as the state unwinds.
     if (steerWheel.current) {
-      steerWheel.current.rotation.z = -v.steeringAngle * 4
+      steerWheel.current.rotation.z = -v.steeringAngle * profile.steeringWheelRatio
     }
     const showRoof = useUI.getState().camera !== 'driver'
     if (roof.current) roof.current.visible = showRoof
@@ -361,6 +364,20 @@ function createBodyShellGeometry(width: number, length: number, height: number):
     bevelSize: 0.035,
     steps: 1,
   })
+}
+
+/** Convert the one canonical center-steering state into front tire angles. */
+function ackermannSteering(angle: number, profile: VehicleProfile): { left: number; right: number } {
+  if (Math.abs(angle) < 1e-6) return { left: 0, right: 0 }
+  const tangent = Math.tan(Math.abs(angle))
+  const halfTrack = profile.frontTrack / 2
+  const inner = Math.atan2(profile.wheelbase * tangent, profile.wheelbase - halfTrack * tangent)
+  const outer = Math.atan2(profile.wheelbase * tangent, profile.wheelbase + halfTrack * tangent)
+  const sign = Math.sign(angle)
+  // Local +X is the visual left side after the model's PI body rotation.
+  return angle > 0
+    ? { left: sign * inner, right: sign * outer }
+    : { left: sign * outer, right: sign * inner }
 }
 
 function RearViewMirror({
