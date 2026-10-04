@@ -5,8 +5,8 @@
 import type { VehicleProfile, VehicleState, Gear } from './vehicle'
 
 export const STEERING_CONFIG = {
-  maxRateRadPerSecond: 3.2,
-  responseCurve: 1.25,
+  maxRateRadPerSecond: 1.65,
+  responseCurve: 1.15,
 } as const
 const MAX_ACCEL = 6.5                // m/s^2
 const MAX_BRAKE_DECEL = 10.0         // m/s^2

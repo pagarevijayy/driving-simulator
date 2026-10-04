@@ -212,7 +212,9 @@ try {
 
   await page.keyboard.down('KeyW')
   await page.keyboard.down('KeyA')
-  await new Promise((r) => setTimeout(r, 7000))
+  // Steering now ramps progressively, so allow enough time to reach the
+  // road edge before asserting collision response.
+  await new Promise((r) => setTimeout(r, 20000))
   await page.keyboard.up('KeyA')
   await page.keyboard.up('KeyW')
   await new Promise((r) => setTimeout(r, 250))
@@ -256,6 +258,10 @@ try {
   // Capture normal Driver, Top and Chase views and inspect dynamic guides.
   await page.keyboard.press('KeyT')
   await new Promise((r) => setTimeout(r, 350))
+  // New sessions start in Top view. Cycle through Chase and Driver back to
+  // Top so this assertion remains explicit and deterministic.
+  await page.keyboard.press('KeyC')
+  await page.keyboard.press('KeyC')
   await page.keyboard.press('KeyC')
   await new Promise((r) => setTimeout(r, 800))
   const topViewText = await page.evaluate(() => document.body.innerText)

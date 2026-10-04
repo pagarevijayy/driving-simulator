@@ -134,7 +134,7 @@ export const useUI = create<UIState>((set) => ({
   gear: 'P',
   brake: false,
   reverse: false,
-  camera: 'driver',
+  camera: 'top',
   roadLanes: 2,
   resetCount: 0,
   started: false,

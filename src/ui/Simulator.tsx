@@ -171,13 +171,7 @@ export default function Simulator({ onExit }: Props) {
       <SteeringWheelControl />
 
       {mode === 'practice' && (
-        <div className="pointer-events-none absolute bottom-44 left-3 right-3 flex flex-wrap gap-1.5 text-white sm:bottom-28 sm:left-4 sm:right-auto sm:gap-2">
-          <Metric label="Contacts" value={String(collisionCount)} />
-          <Metric label="Corrections" value={String(correctionCount)} />
-          <Metric label="Curb" value={Number.isFinite(curbDistM) ? `${curbDistM.toFixed(2)} m` : '--'} />
-          <Metric label="Angle" value={`${(Math.atan2(Math.sin(sim.vehicle.heading - (sim.targetArea?.yaw ?? 0)), Math.cos(sim.vehicle.heading - (sim.targetArea?.yaw ?? 0))) * 180 / Math.PI).toFixed(1)}°`} />
-          <Metric label="Time" value={`${timeSec.toFixed(1)} s`} />
-        </div>
+        <DrivingStats collisionCount={collisionCount} correctionCount={correctionCount} curbDistM={curbDistM} timeSec={timeSec} />
       )}
 
       <div className="pointer-events-none absolute bottom-4 right-4 hidden rounded-xl bg-black/60 p-3 text-xs text-white/85 backdrop-blur sm:block">
@@ -198,6 +192,31 @@ export default function Simulator({ onExit }: Props) {
       <TouchControls />
       <CoachingBanner />
       <AttemptResult result={result} onFinish={handleFinish} />
+    </div>
+  )
+}
+
+function DrivingStats({ collisionCount, correctionCount, curbDistM, timeSec }: { collisionCount: number; correctionCount: number; curbDistM: number; timeSec: number }) {
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <div className="pointer-events-auto absolute bottom-24 left-4 z-20 text-white sm:bottom-24">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-label="Driving stats"
+        onClick={() => setExpanded((value) => !value)}
+        className="rounded-lg border border-white/15 bg-black/70 px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur hover:bg-black/80"
+      >
+        {expanded ? 'Hide stats' : `Stats · ${collisionCount} contacts · ${correctionCount} corrections`}
+      </button>
+      {expanded && (
+        <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-lg border border-white/10 bg-black/75 p-2 text-xs shadow-xl backdrop-blur">
+          <Metric label="Contacts" value={String(collisionCount)} />
+          <Metric label="Corrections" value={String(correctionCount)} />
+          <Metric label="Curb" value={Number.isFinite(curbDistM) ? `${curbDistM.toFixed(2)} m` : '--'} />
+          <Metric label="Time" value={`${timeSec.toFixed(1)} s`} />
+        </div>
+      )}
     </div>
   )
 }
@@ -289,12 +308,12 @@ function TouchControls() {
 function SteeringWheelControl() {
   const steeringDeg = useUI((state) => state.steeringDeg)
   const drag = useRef<{ startX: number; startSteer: number } | null>(null)
-  const wheelRotation = (steeringDeg * Math.PI / 180) * INDIAN_HATCHBACK.steeringWheelRatio
   const steeringLimit = INDIAN_HATCHBACK.maxSteeringAngleDeg
   const steeringFraction = Math.max(-1, Math.min(1, steeringDeg / steeringLimit))
-  const steeringLabel = Math.abs(steeringFraction) < 0.08 ? 'Center' : `${steeringFraction < 0 ? 'Left' : 'Right'} ${Math.round(Math.abs(steeringFraction) * 2) / 2}×`
+  const wheelRotationDeg = steeringDeg * INDIAN_HATCHBACK.steeringWheelRatio
+  const steeringLabel = Math.abs(steeringFraction) < 0.08 ? 'Center' : `${steeringFraction < 0 ? 'Left' : 'Right'} ${Math.round(Math.abs(steeringFraction) * 100)}%`
 
-  const updateFromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+  const updateFromPointer = (event: React.PointerEvent<SVGSVGElement>) => {
     if (!drag.current) return
     // A longer, progressive drag makes the wheel calmer around centre while
     // still reaching full lock across the control surface.
@@ -310,8 +329,9 @@ function SteeringWheelControl() {
   }
 
   return (
-    <div className="pointer-events-auto absolute bottom-24 left-4 z-20 flex flex-col items-center select-none sm:bottom-24">
-      <div
+    <div className="pointer-events-auto absolute bottom-32 left-2 z-20 flex h-[214px] w-[214px] flex-col items-center select-none sm:bottom-32 sm:left-4 sm:h-[224px] sm:w-[224px]">
+      <svg
+        viewBox="0 0 220 220"
         role="slider"
         aria-label="Steering wheel"
         aria-valuemin={-steeringLimit}
@@ -328,20 +348,47 @@ function SteeringWheelControl() {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onLostPointerCapture={endDrag}
-        className="relative h-[5.9rem] w-[5.9rem] touch-none rounded-full border-[0.5rem] border-slate-950/95 bg-gradient-to-br from-slate-700 to-slate-950 shadow-xl shadow-black/50 ring-1 ring-white/20 backdrop-blur"
-        style={{ transform: `rotate(${wheelRotation}rad)` }}
+        className="h-full w-full touch-none overflow-visible"
       >
-        <span className="pointer-events-none absolute inset-[-0.65rem] rounded-full border border-white/15" />
-        <span className="pointer-events-none absolute left-1/2 top-[-0.72rem] h-2 w-1 -translate-x-1/2 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(253,224,71,0.8)]" />
-        <span className="absolute left-1/2 top-1/2 h-1/2 w-1 -translate-x-1/2 -translate-y-full rounded-full bg-slate-300/80" />
-        <span className="absolute left-1/2 top-1/2 h-1/2 w-1 -translate-x-1/2 -translate-y-full rotate-[120deg] rounded-full bg-slate-300/80" />
-        <span className="absolute left-1/2 top-1/2 h-1/2 w-1 -translate-x-1/2 -translate-y-full -rotate-[120deg] rounded-full bg-slate-300/80" />
-        <span className="absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-slate-200/80 bg-slate-950" />
-      </div>
-      <div className="mt-1 flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white/85">
-        <span>{steeringLabel}</span><span className="text-white/45">{Math.round(Math.abs(steeringFraction) * 100)}%</span>
-      </div>
-      <div className="mt-0.5 flex w-24 justify-between text-[8px] text-white/40"><span>Full L</span><span>½</span><span>Center</span><span>½</span><span>Full R</span></div>
+        <defs>
+          <radialGradient id="wheel-hub" cx="35%" cy="30%">
+            <stop offset="0" stopColor="#667078" />
+            <stop offset="0.45" stopColor="#20262b" />
+            <stop offset="1" stopColor="#07090b" />
+          </radialGradient>
+          <linearGradient id="wheel-rim" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#596168" />
+            <stop offset="0.18" stopColor="#111519" />
+            <stop offset="0.55" stopColor="#020304" />
+            <stop offset="0.85" stopColor="#3e464d" />
+            <stop offset="1" stopColor="#080a0c" />
+          </linearGradient>
+        </defs>
+
+        {/* Stationary indicators */}
+        <path d="M42 53 A83 83 0 0 1 178 53" fill="none" stroke="#26313a" strokeWidth="13" strokeLinecap="round" />
+        <path d="M42 53 A83 83 0 0 1 178 53" fill="none" stroke="#4b6f9b" strokeWidth="1.5" strokeDasharray="2 13" opacity=".9" />
+        <path d="M23 85 L35 89 M197 85 L185 89" stroke="#f1f4f6" strokeWidth="2" />
+        <path d="M19 114 L34 111 M201 114 L186 111" stroke="#f1f4f6" strokeWidth="2" />
+        <path d="M32 143 L43 136 M188 136 L199 143" stroke="#4c78ad" strokeWidth="9" strokeLinecap="round" />
+        <text x="110" y="15" textAnchor="middle" fill="#ffe46b" fontSize="11" fontWeight="700">CENTER</text>
+        <text x="20" y="151" textAnchor="middle" fill="#eaf1f6" fontSize="9" fontWeight="700" transform="rotate(-78 20 151)">FULL</text>
+        <text x="200" y="151" textAnchor="middle" fill="#eaf1f6" fontSize="9" fontWeight="700" transform="rotate(78 200 151)">FULL</text>
+
+        {/* One coherent rotating wheel artwork. */}
+        <g transform={`rotate(${wheelRotationDeg} 110 104)`}>
+          <circle cx="110" cy="104" r="70" fill="none" stroke="#030405" strokeWidth="22" />
+          <circle cx="110" cy="104" r="70" fill="none" stroke="url(#wheel-rim)" strokeWidth="16" />
+          <circle cx="110" cy="104" r="60" fill="none" stroke="#737b80" strokeOpacity=".35" strokeWidth="1.5" />
+          <path d="M110 96 L110 47 M102 108 L59 89 M118 108 L161 89" fill="none" stroke="#9da5aa" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M110 98 L110 154 M103 108 L65 91 M117 108 L155 91" fill="none" stroke="#252b30" strokeWidth="5" strokeLinecap="round" />
+          <circle cx="110" cy="104" r="25" fill="url(#wheel-hub)" stroke="#b0b7bb" strokeWidth="2" />
+          <circle cx="110" cy="104" r="19" fill="#151a1e" stroke="#535c62" strokeWidth="1" />
+          <path d="M110 32 L110 44" stroke="#ffdb32" strokeWidth="4" strokeLinecap="round" />
+        </g>
+      </svg>
+      <div className="pointer-events-none -mt-1 text-center text-[11px] font-bold uppercase tracking-wide text-amber-300">{steeringLabel}</div>
+      <div className="pointer-events-none mt-0.5 text-[10px] text-white/75">Drag to steer</div>
     </div>
   )
 }
