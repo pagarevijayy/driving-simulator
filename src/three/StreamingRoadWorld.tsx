@@ -32,6 +32,7 @@ const BUILDING_COLORS = ['#e7d7bd', '#d8c9ad', '#c8c7b7', '#e1c7a8']
 type MeshRef = MutableRefObject<THREE.InstancedMesh>
 
 export function StreamingRoadWorld() {
+  const world = useRef<THREE.Group>(null!)
   const surfaces = useRef<THREE.Group>(null!)
   const curbs = useRef<THREE.InstancedMesh>(null!)
   const laneDashes = useRef<THREE.InstancedMesh>(null!)
@@ -52,7 +53,8 @@ export function StreamingRoadWorld() {
     lastLanes.current = lanes
     const layout = getRoadLayout(lanes)
     const worldOriginZ = centerTile * ROAD_TILE_LENGTH
-    surfaces.current.position.z = worldOriginZ
+    world.current.position.z = worldOriginZ
+    surfaces.current.position.z = 0
 
     const dummy = new THREE.Object3D()
     const color = new THREE.Color()
@@ -154,7 +156,7 @@ export function StreamingRoadWorld() {
   const activeLength = TILE_COUNT * ROAD_TILE_LENGTH
   const layout = getRoadLayout(lanes)
   return (
-    <group>
+    <group ref={world}>
       <group ref={surfaces}>
         <mesh rotation={planeRotation} position={[0, -0.012, 0]} receiveShadow>
           <planeGeometry args={[1600, activeLength]} />

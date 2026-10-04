@@ -66,17 +66,15 @@ export function FollowCamera() {
     }
 
     const perspective = camera as THREE.PerspectiveCamera
-    if (perspective.fov !== 48) {
-      perspective.fov = 48
-      perspective.updateProjectionMatrix()
-    }
 
     // Forward vector (world, XZ) = (-sin(heading), -cos(heading)).
     // Behind vector = opposite of forward = (+sin(heading), +cos(heading)).
     // Top view remains aligned with the vehicle's forward axis.
     const s = Math.sin(v.heading)
     const c = Math.cos(v.heading)
-    const oy = 18
+    // High overhead framing keeps straight lane markings parallel on screen
+    // while retaining the complete vehicle footprint and nearby road context.
+    const oy = 28
     const oz = 0.01
 
     const wx = v.x + oz * s
@@ -90,6 +88,14 @@ export function FollowCamera() {
     lookAt.current.set(v.x, 0, v.z)
 
     camera.lookAt(lookAt.current)
+    // Use an orthographic projection for Top View. This prevents straight
+    // lane markings and curbs from fanning across the frame as perspective
+    // depth changes, which made correctly aligned segments look stacked.
+    const aspect = perspective.aspect || 1
+    const halfHeight = 12
+    const halfWidth = halfHeight * aspect
+    perspective.projectionMatrix.makeOrthographic(-halfWidth, halfWidth, halfHeight, -halfHeight, 0.1, 300)
+    perspective.projectionMatrixInverse.copy(perspective.projectionMatrix).invert()
   })
 
   return null
