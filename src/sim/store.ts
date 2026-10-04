@@ -53,6 +53,23 @@ export const sim = {
   lastMoveDirection: 0 as -1 | 0 | 1,
 }
 
+// Transmission is owned by the vehicle state. Every input path must request a
+// shift here so keyboard, touch, selector, physics, and HUD cannot diverge.
+export const SAFE_GEAR_CHANGE_SPEED_MPS = 1 / 3.6
+
+export function requestGearChange(gear: Gear): boolean {
+  if (Math.abs(sim.vehicle.velocity) > SAFE_GEAR_CHANGE_SPEED_MPS) return false
+  sim.vehicle.gear = gear
+  useUI.getState().setGear(gear)
+  return true
+}
+
+export function toggleDriveReverse(): boolean {
+  const gear = sim.vehicle.gear
+  if (gear !== 'D' && gear !== 'R') return false
+  return requestGearChange(gear === 'D' ? 'R' : 'D')
+}
+
 export type CameraId = 'chase' | 'top' | 'driver'
 
 export interface TargetArea {
@@ -165,10 +182,8 @@ export const useUI = create<UIState>((set) => ({
 export const input = {
   accelerator: 0,
   brake: 0,
-  reverse: 0,
   steer: 0,
-  touch: { accelerator: 0, brake: 0, reverseOrBrake: 0, steer: 0 },
-  gear: 'P' as Gear,
+  touch: { accelerator: 0, brake: 0, steer: 0 },
   keys: new Set<string>(),
 }
 
@@ -225,13 +240,11 @@ export function resetSim(
   input.keys.clear()
   input.accelerator = 0
   input.brake = 0
-  input.reverse = 0
   input.steer = 0
   input.touch.accelerator = 0
   input.touch.brake = 0
-  input.touch.reverseOrBrake = 0
   input.touch.steer = 0
-  input.gear = opts.gear ?? 'P'
+  useUI.getState().setGear(v.gear)
   useUI.getState().setResult(null)
   useUI.getState().refreshScene()
 }

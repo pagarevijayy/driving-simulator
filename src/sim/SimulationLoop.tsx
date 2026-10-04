@@ -65,10 +65,9 @@ export function SimulationLoop() {
     const v = sim.vehicle
     const drive: DriveInput = {
       accelerator: Math.max(input.accelerator, input.touch.accelerator),
-      brake: Math.max(input.brake, input.touch.brake, input.touch.reverseOrBrake && input.gear !== 'R' ? 1 : 0),
-      reverse: Math.max(input.reverse, input.touch.reverseOrBrake && input.gear === 'R' ? 1 : 0),
+      brake: Math.max(input.brake, input.touch.brake),
       steer: input.steer + input.touch.steer,
-      gear: input.gear,
+      gear: v.gear,
     }
     let next = stepVehicle(v, drive, INDIAN_HATCHBACK, clampedDt, sim.roadGrade)
     next.y = sim.gradeOriginY + (sim.gradeOriginZ - next.z) * sim.roadGrade

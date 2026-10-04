@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Scene } from '../three/Scene'
 import { useKeyboardControls } from './useKeyboardControls'
-import { input, useUI, sim } from '../sim/store'
+import { input, requestGearChange, useUI, sim } from '../sim/store'
 import { DrillSelector } from './DrillSelector'
 import { OnboardingOverlay } from './OnboardingOverlay'
 import type { CoachingInstruction } from '../drills/DrivingDrill'
@@ -61,7 +61,14 @@ export default function Simulator({ onExit }: Props) {
   }
 
   return (
-    <div className="fixed inset-0" data-testid="simulator-root" data-vehicle-x={sim.vehicle.x.toFixed(3)}>
+    <div
+      className="fixed inset-0"
+      data-testid="simulator-root"
+      data-vehicle-x={sim.vehicle.x.toFixed(3)}
+      data-vehicle-z={sim.vehicle.z.toFixed(3)}
+      data-vehicle-gear={sim.vehicle.gear}
+      data-vehicle-speed={sim.vehicle.velocity.toFixed(3)}
+    >
       <div className="absolute inset-0">
         <Scene />
       </div>
@@ -152,14 +159,14 @@ export default function Simulator({ onExit }: Props) {
         <div className="mb-2 font-semibold text-white">Controls</div>
         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
           <Hint k="W / ↑" v="Accelerate" />
-          <Hint k="S / ↓" v="Brake / Reverse" />
+          <Hint k="S / ↓" v="Brake" />
           <Hint k="A / ←" v="Steer left" />
           <Hint k="D / →" v="Steer right" />
           <Hint k="Space" v="Brake" />
-          <Hint k="R" v="Reverse gear" />
+          <Hint k="R" v="Toggle Drive / Reverse" />
           <Hint k="T" v="Reset" />
           <Hint k="C" v="Camera" />
-          <Hint k="1 / 2 / 3 / 4" v="P / R / N / D" />
+          <Hint k="Gear selector" v="P / R / N / D" />
         </div>
       </div>
 
@@ -204,16 +211,15 @@ function TouchControls() {
   const steering = useUI((state) => state.steeringDeg)
   const gears: Array<'P' | 'R' | 'N' | 'D'> = ['P', 'R', 'N', 'D']
 
-  const setAction = (action: 'left' | 'right' | 'accelerator' | 'brake' | 'reverseOrBrake', pressed: boolean) => {
+  const setAction = (action: 'left' | 'right' | 'accelerator' | 'brake', pressed: boolean) => {
     const value = pressed ? 1 : 0
     if (action === 'left') input.touch.steer = value
     if (action === 'right') input.touch.steer = -value
     if (action === 'accelerator') input.touch.accelerator = value
     if (action === 'brake') input.touch.brake = value
-    if (action === 'reverseOrBrake') input.touch.reverseOrBrake = value
   }
 
-  const holdProps = (action: 'left' | 'right' | 'accelerator' | 'brake' | 'reverseOrBrake') => ({
+  const holdProps = (action: 'left' | 'right' | 'accelerator' | 'brake') => ({
     onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
       event.preventDefault()
       event.currentTarget.setPointerCapture(event.pointerId)
@@ -236,12 +242,10 @@ function TouchControls() {
       </div>
       <div className="pointer-events-auto fixed bottom-4 right-4 z-20 flex gap-2 sm:hidden">
         <button aria-label="Accelerate" className={`${buttonClass} h-14 w-14 text-xs`} {...holdProps('accelerator')}>GO</button>
-        <button aria-label={gear === 'R' ? 'Reverse' : 'Brake'} className={`${buttonClass} h-14 w-14 text-[10px]`} {...holdProps('reverseOrBrake')}>
-          {gear === 'R' ? 'REV' : 'BRAKE'}
-        </button>
+        <button aria-label="Brake" className={`${buttonClass} h-14 w-14 text-[10px]`} {...holdProps('brake')}>BRAKE</button>
         <button aria-label="Brake" className={`${buttonClass} h-14 w-14 text-[10px]`} {...holdProps('brake')}>STOP</button>
       </div>
-      <div className="pointer-events-auto fixed bottom-[4.75rem] right-4 z-20 flex gap-1 rounded-lg bg-black/65 p-1 backdrop-blur sm:hidden" role="group" aria-label="Gear selector">
+      <div className="pointer-events-auto fixed bottom-[4.75rem] right-4 z-20 flex gap-1 rounded-lg bg-black/65 p-1 backdrop-blur sm:bottom-40" role="group" aria-label="Gear selector">
         {gears.map((value) => (
           <button
             key={value}
@@ -249,10 +253,9 @@ function TouchControls() {
             aria-label={`Select gear ${value}`}
             aria-pressed={gear === value}
             onClick={() => {
-              input.gear = value
-              useUI.getState().setGear(value)
+              requestGearChange(value)
             }}
-            className={`h-7 w-7 rounded text-xs font-bold ${gear === value ? 'bg-emerald-300 text-slate-950' : 'text-white/70'}`}
+            className={`h-7 w-7 rounded text-xs font-bold sm:h-9 sm:w-9 sm:text-sm ${gear === value ? 'bg-emerald-300 text-slate-950' : 'text-white/70'}`}
           >
             {value}
           </button>

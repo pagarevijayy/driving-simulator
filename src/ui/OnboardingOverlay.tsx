@@ -30,13 +30,13 @@ export function OnboardingOverlay() {
       <div className="mx-4 max-w-lg rounded-2xl border border-white/10 bg-slate-900/95 p-6 shadow-2xl">
         <h2 className="mb-1 text-xl font-bold text-white">Welcome!</h2>
         <p className="mb-4 text-sm text-white/70">
-          Here's how to get moving. The car starts in <span className="font-semibold text-amber-300">P (Park)</span>.
+          Here's how to get moving. Select <span className="font-semibold text-amber-300">D (Drive)</span> to pull away.
         </p>
 
         <ol className="mb-5 space-y-2.5 text-sm text-white/90">
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">1</span>
-            <span>Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">4</kbd> to shift into <b>D (Drive)</b></span>
+            <span>Use the gear selector to choose <b>D (Drive)</b></span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">2</span>
@@ -44,11 +44,11 @@ export function OnboardingOverlay() {
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">3</span>
-            <span>Use <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd> to steer, <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Space</kbd> to brake</span>
+            <span>Use <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd> to steer, <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Space</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">S</kbd> to brake</span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">4</span>
-            <span>Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">R</kbd> (or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">2</kbd>) for Reverse, then <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">S</kbd> to back up</span>
+            <span>When nearly stopped, press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">R</kbd> to toggle D/R, then hold <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">W</kbd> to move in the selected gear</span>
           </li>
         </ol>
 

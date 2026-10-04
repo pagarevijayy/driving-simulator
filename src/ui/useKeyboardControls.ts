@@ -1,9 +1,8 @@
 // Keyboard input handler. Mounted once in the Simulator component.
-// WASD + Arrows for driving; R = Reverse; T = reset; C = camera.
-// Numbers 1-4 set gear: 1=P, 2=R, 3=N, 4=D (P=1..D=4 mapping for easy reach).
+// WASD + Arrows for driving; R toggles D/R; T = reset; C = camera.
 
 import { useEffect } from 'react'
-import { input, useUI } from '../sim/store'
+import { input, toggleDriveReverse, useUI } from '../sim/store'
 
 export function useKeyboardControls(): void {
   useEffect(() => {
@@ -14,20 +13,15 @@ export function useKeyboardControls(): void {
         'KeyW', 'KeyA', 'KeyS', 'KeyD',
         'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
         'Space', 'KeyR', 'KeyT', 'KeyC',
-        'Digit1', 'Digit2', 'Digit3', 'Digit4',
       ].includes(code)
       if (!handled) return
       e.preventDefault()
 
+      if (e.repeat) return
+
       input.keys.add(code)
 
-      // Gear shortcuts — also recompute analog input since S's meaning
-      // depends on whether we're in R or not.
-      if (code === 'Digit1') { setGear('P'); recomputeAnalogAfterGearChange() }
-      if (code === 'Digit2') { setGear('R'); recomputeAnalogAfterGearChange() }
-      if (code === 'Digit3') { setGear('N'); recomputeAnalogAfterGearChange() }
-      if (code === 'Digit4') { setGear('D'); recomputeAnalogAfterGearChange() }
-      if (code === 'KeyR') { setGear('R'); recomputeAnalogAfterGearChange() }
+      if (code === 'KeyR') toggleDriveReverse()
 
       // Instant actions
       if (code === 'KeyT') useUI.getState().requestReset()
@@ -45,11 +39,9 @@ export function useKeyboardControls(): void {
       input.keys.clear()
       input.accelerator = 0
       input.brake = 0
-      input.reverse = 0
       input.steer = 0
       input.touch.accelerator = 0
       input.touch.brake = 0
-      input.touch.reverseOrBrake = 0
       input.touch.steer = 0
     }
 
@@ -64,10 +56,6 @@ export function useKeyboardControls(): void {
   }, [])
 }
 
-function setGear(g: 'P' | 'R' | 'N' | 'D'): void {
-  input.gear = g
-}
-
 function recomputeAnalog(): void {
   const k = input.keys
   const sDown = k.has('KeyS') || k.has('ArrowDown')
@@ -80,19 +68,7 @@ function recomputeAnalog(): void {
   input.accelerator = accel
   input.steer = steer
 
-  // S / ArrowDown is context-dependent:
-  // - In D (or any non-R gear): acts as brake.
-  // - In R: acts as reverse throttle (brake only if Space is also held).
-  // Space is always the brake pedal.
-  if (input.gear === 'R' && sDown) {
-    input.brake = spaceDown ? 1 : 0
-    input.reverse = 1
-  } else {
-    input.brake = spaceDown || sDown ? 1 : 0
-    input.reverse = 0
-  }
-}
-
-function recomputeAnalogAfterGearChange(): void {
-  recomputeAnalog()
+  // Accelerator direction comes from the selected transmission gear.
+  // S and Space remain brakes in every gear.
+  input.brake = spaceDown || sDown ? 1 : 0
 }

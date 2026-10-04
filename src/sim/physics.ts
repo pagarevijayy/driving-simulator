@@ -14,7 +14,6 @@ const ENGINE_BRAKE = 2.0             // m/s^2
 export interface DriveInput {
   accelerator: number   // 0..1
   brake: number         // 0..1
-  reverse: number       // 0..1
   steer: number         // -1..1, +1 = left (pressing A), -1 = right (pressing D)
   gear: Gear
 }
@@ -68,7 +67,7 @@ export function stepVehicle(
     if (velocity > maxForward) velocity = maxForward
   }
   if (allowReverse && !brakeApplied) {
-    velocity -= input.reverse * MAX_REVERSE_ACCEL * dt
+    velocity -= input.accelerator * MAX_REVERSE_ACCEL * dt
     if (velocity < -maxReverse) velocity = -maxReverse
   }
   if (parked) velocity = 0
@@ -78,7 +77,7 @@ export function stepVehicle(
   if ((allowForward || allowReverse) && !brakeApplied && velocity !== 0) {
     const wantsMotion =
       (allowForward && velocity > 0 && input.accelerator > 0) ||
-      (allowReverse && velocity < 0 && input.reverse > 0)
+      (allowReverse && velocity < 0 && input.accelerator > 0)
     if (!wantsMotion) {
       const coastDeceleration = roadGrade === 0 ? ENGINE_BRAKE : ROLL_RESISTANCE
       velocity = applyRolling(velocity, coastDeceleration, dt)

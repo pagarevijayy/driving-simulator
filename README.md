@@ -17,8 +17,8 @@ left-side traffic, metric units, Practice/Exam modes, and keyboard/touch input.
 
 - [x] RHD vehicle (driver seat + steering wheel on the right)
 - [x] Left-side traffic orientation
-- [x] Forward movement (W / Arrow Up + D gear)
-- [x] Reverse (S / Arrow Down + R gear)
+- [x] Forward and reverse acceleration with W / Arrow Up in the selected gear
+- [x] R toggles Drive / Reverse when stopped or moving below 1 km/h
 - [x] Steering (A / D or Arrow Left / Right)
 - [x] Braking (Space or S)
 - [x] Chase, car-aligned top-down, and RHD driver cameras
@@ -31,16 +31,16 @@ left-side traffic, metric units, Practice/Exam modes, and keyboard/touch input.
 | Key                    | Action                  |
 | ---------------------- | ----------------------- |
 | `W` / `↑`              | Accelerate              |
-| `S` / `↓`              | Brake / Reverse         |
+| `S` / `↓`              | Brake                   |
 | `A` / `←`              | Steer left              |
 | `D` / `→`              | Steer right             |
 | `Space`                | Brake                   |
-| `R`                    | Select Reverse gear     |
+| `R`                    | Toggle Drive / Reverse (safe low speed only) |
 | `T`                    | Reset current drill     |
 | `C`                    | Cycle chase/top/driver camera |
-| `1` / `2` / `3` / `4`  | Gear P / R / N / D      |
+| Gear selector          | Select P / R / N / D (safe low speed only) |
 
-Free Drive starts in **D**. Press `R` (or `2`) for Reverse, then hold `S`.
+Free Drive starts in **D**. Press `R` to select Reverse, then use `W` / `↑` to reverse. Press `R` again to return to Drive. Shifts are accepted below 1 km/h.
 Press `T` to reset the current drill.
 
 ## Architecture

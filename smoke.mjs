@@ -40,6 +40,10 @@ async function clickButton(page, label) {
   }, label)
 }
 
+async function selectGear(page, gear) {
+  await page.$eval(`button[aria-label="Select gear ${gear}"]`, (button) => button.click())
+}
+
 const browser = await puppeteer.launch({
   executablePath: EXE,
   headless: 'new',
@@ -112,10 +116,52 @@ try {
   await selectDrill(page, 'free-drive')
   await new Promise((r) => setTimeout(r, 500))
 
+  // W accelerates in the selected gear; WASD steering/braking keys never shift.
+  await page.keyboard.down('KeyD')
+  await new Promise((r) => setTimeout(r, 150))
+  await page.keyboard.up('KeyD')
+  await page.keyboard.down('KeyW')
+  await new Promise((r) => setTimeout(r, 900))
+  await page.keyboard.up('KeyW')
+  const forwardState = await page.$eval('[data-testid="simulator-root"]', (element) => ({
+    gear: element.getAttribute('data-vehicle-gear'),
+    z: Number(element.getAttribute('data-vehicle-z')),
+  }))
+  if (forwardState.gear !== 'D' || forwardState.z >= 0) throw new Error(`W in D did not move forward: ${JSON.stringify(forwardState)}.`)
   await page.keyboard.press('KeyR')
+  await new Promise((r) => setTimeout(r, 150))
+  const movingShift = await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-gear'))
+  if (movingShift !== 'D') throw new Error('R changed gear above the safe shift speed.')
+  await page.keyboard.down('KeyS')
+  await new Promise((r) => setTimeout(r, 900))
+  await page.keyboard.up('KeyS')
   await new Promise((r) => setTimeout(r, 250))
-  const reverseKeyHud = extractHud(await page.evaluate(() => document.body.innerText))
-  if (reverseKeyHud.gear !== 'R') throw new Error('R did not select Reverse gear.')
+  await page.keyboard.press('KeyR')
+  await new Promise((r) => setTimeout(r, 150))
+  const reverseGearHud = extractHud(await page.evaluate(() => document.body.innerText))
+  if (reverseGearHud.gear !== 'R') throw new Error('R did not toggle Drive to Reverse at safe speed.')
+  const reverseStartZ = Number(await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-z')))
+  await page.keyboard.down('KeyW')
+  await new Promise((r) => setTimeout(r, 900))
+  await page.keyboard.up('KeyW')
+  const reverseState = await page.$eval('[data-testid="simulator-root"]', (element) => ({
+    gear: element.getAttribute('data-vehicle-gear'),
+    z: Number(element.getAttribute('data-vehicle-z')),
+  }))
+  if (reverseState.gear !== 'R' || reverseState.z <= reverseStartZ) throw new Error(`W in R did not move backward: ${JSON.stringify(reverseState)}.`)
+  await page.keyboard.press('KeyR')
+  await new Promise((r) => setTimeout(r, 150))
+  if (await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-gear')) !== 'R') {
+    throw new Error('R changed gear above the safe shift speed while reversing.')
+  }
+  await page.keyboard.down('KeyS')
+  await new Promise((r) => setTimeout(r, 900))
+  await page.keyboard.up('KeyS')
+  await new Promise((r) => setTimeout(r, 250))
+  await page.keyboard.press('KeyR')
+  await new Promise((r) => setTimeout(r, 150))
+  const driveAgainHud = extractHud(await page.evaluate(() => document.body.innerText))
+  if (driveAgainHud.gear !== 'D') throw new Error('R did not toggle Reverse to Drive at safe speed.')
   await page.keyboard.press('KeyT')
   await new Promise((r) => setTimeout(r, 500))
   const resetKeyHud = extractHud(await page.evaluate(() => document.body.innerText))
@@ -123,15 +169,17 @@ try {
 
   await page.keyboard.down('KeyW')
   await page.keyboard.down('KeyD')
-  await new Promise((r) => setTimeout(r, 1000))
+  await new Promise((r) => setTimeout(r, 420))
   await page.keyboard.up('KeyD')
+  await new Promise((r) => setTimeout(r, 900))
   await page.keyboard.up('KeyW')
   await new Promise((r) => setTimeout(r, 250))
   const laneChangeHud = await page.evaluate(() => document.body.innerText)
   const laneChangeContacts = Number(laneChangeHud.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
   const laneChangeX = Number(await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-x')))
-  if (laneChangeContacts !== 0 || laneChangeX <= 0) {
-    throw new Error(`Painted centerline crossing failed: x=${laneChangeX}, contacts=${laneChangeContacts}.`)
+  const laneChangeGear = await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-gear'))
+  if (laneChangeContacts !== 0 || laneChangeX <= 0 || laneChangeGear !== 'D') {
+    throw new Error(`Painted centerline crossing or steering key changed gear: x=${laneChangeX}, gear=${laneChangeGear}, contacts=${laneChangeContacts}.`)
   }
   await page.keyboard.press('KeyT')
   await new Promise((r) => setTimeout(r, 350))
@@ -213,10 +261,10 @@ try {
   await selectDrill(page, 'parallel-parking')
   await new Promise((r) => setTimeout(r, 250))
 
-  // In parallel parking, the car starts in R gear. Hold S to reverse.
-  await page.keyboard.down('KeyS') // reverse
+  // In parallel parking, the car starts in R gear. W accelerates backward.
+  await page.keyboard.down('KeyW')
   await new Promise((r) => setTimeout(r, 2000))
-  await page.keyboard.up('KeyS')
+  await page.keyboard.up('KeyW')
   await new Promise((r) => setTimeout(r, 250))
   const ppText = await page.evaluate(() => document.body.innerText)
   const ppHud = extractHud(ppText)
@@ -255,9 +303,9 @@ try {
   await new Promise((r) => setTimeout(r, 300))
   await page.keyboard.down('KeyD')
   await new Promise((r) => setTimeout(r, 600))
-  await page.keyboard.down('KeyS')
+  await page.keyboard.down('KeyW')
   await new Promise((r) => setTimeout(r, 5800))
-  await page.keyboard.up('KeyS')
+  await page.keyboard.up('KeyW')
   await page.keyboard.up('KeyD')
   await new Promise((r) => setTimeout(r, 250))
   const contactHud = await page.evaluate(() => document.body.innerText)
@@ -281,7 +329,7 @@ try {
 
   await clickButton(page, 'practice')
   await selectDrill(page, 'hill-start')
-  await page.keyboard.press('Digit4')
+  await selectGear(page, 'D')
   await new Promise((r) => setTimeout(r, 3500))
   const hillText = await page.evaluate(() => document.body.innerText)
   const hillHud = extractHud(hillText)
@@ -301,8 +349,9 @@ try {
       'button[aria-label="Reset attempt"]',
       'button[aria-label="Steer left"]',
       'button[aria-label="Accelerate"]',
-      'button[aria-label="Reverse"]',
       'button[aria-label="Brake"]',
+      'button[aria-label="Select gear D"]',
+      'button[aria-label="Select gear R"]',
     ]
     return selectors.map((selector) => {
       const element = document.querySelector(selector)
@@ -314,7 +363,30 @@ try {
   if (mobileBounds.some((bounds) => bounds.missing || bounds.right > 391 || bounds.bottom > 845)) {
     throw new Error(`Mobile controls are clipped: ${JSON.stringify(mobileBounds)}`)
   }
-  const reverseBounds = await page.$eval('button[aria-label="Reverse"]', (element) => {
+  await page.keyboard.press('KeyT')
+  await new Promise((r) => setTimeout(r, 350))
+  const mobileDrill = await page.$eval('select[aria-label="Choose driving drill"]', (element) => element.value)
+  if (mobileDrill !== 'parallel-parking') throw new Error(`Mobile drill selection was ${mobileDrill}.`)
+  await selectGear(page, 'D')
+  await new Promise((r) => setTimeout(r, 150))
+  const mobileDriveState = await page.$eval('[data-testid="simulator-root"]', (element) => ({
+    gear: element.getAttribute('data-vehicle-gear'),
+    speed: element.getAttribute('data-vehicle-speed'),
+    pressed: document.querySelector('button[aria-label="Select gear D"]')?.getAttribute('aria-pressed'),
+  }))
+  if (mobileDriveState.gear !== 'D') {
+    throw new Error(`Touch gear selector did not select Drive: ${JSON.stringify(mobileDriveState)}.`)
+  }
+  await selectGear(page, 'R')
+  await new Promise((r) => setTimeout(r, 150))
+  const mobileReverseState = await page.$eval('[data-testid="simulator-root"]', (element) => ({
+    gear: element.getAttribute('data-vehicle-gear'),
+    speed: element.getAttribute('data-vehicle-speed'),
+  }))
+  if (mobileReverseState.gear !== 'R') {
+    throw new Error(`Touch gear selector did not select Reverse: ${JSON.stringify(mobileReverseState)}.`)
+  }
+  const reverseBounds = await page.$eval('button[aria-label="Accelerate"]', (element) => {
     const rect = element.getBoundingClientRect()
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
   })
@@ -324,7 +396,7 @@ try {
   await page.mouse.up()
   await new Promise((r) => setTimeout(r, 250))
   const touchSpeed = Number((await page.evaluate(() => document.body.innerText)).match(/(\d+) km\/h ·/)?.[1] ?? 0)
-  if (touchSpeed <= 0) throw new Error('Touch reverse input did not move the vehicle.')
+  if (touchSpeed <= 0) throw new Error('Touch accelerator did not move the vehicle in the selected gear.')
   await page.screenshot({ path: `${OUT_DIR}/mobile-parking.png` })
 
   // Reset.
