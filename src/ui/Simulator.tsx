@@ -296,8 +296,12 @@ function SteeringWheelControl() {
 
   const updateFromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return
-    const delta = (event.clientX - drag.current.startX) / 86
-    input.touch.steer = Math.max(-1, Math.min(1, drag.current.startSteer + delta))
+    // A longer, progressive drag makes the wheel calmer around centre while
+    // still reaching full lock across the control surface.
+    const raw = (event.clientX - drag.current.startX) / 150
+    const deadZone = 0.045
+    const shaped = Math.abs(raw) < deadZone ? 0 : Math.sign(raw) * ((Math.abs(raw) - deadZone) / (1 - deadZone))
+    input.touch.steer = Math.max(-1, Math.min(1, drag.current.startSteer + shaped))
   }
 
   const endDrag = () => {

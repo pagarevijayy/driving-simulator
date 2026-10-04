@@ -35,7 +35,8 @@ export function StreamingRoadWorld() {
   const world = useRef<THREE.Group>(null!)
   const surfaces = useRef<THREE.Group>(null!)
   const curbs = useRef<THREE.InstancedMesh>(null!)
-  const laneDashes = useRef<THREE.InstancedMesh>(null!)
+  const laneWhiteGeometry = useRef<THREE.BufferGeometry>(null!)
+  const laneYellowGeometry = useRef<THREE.BufferGeometry>(null!)
   const curbStripes = useRef<THREE.InstancedMesh>(null!)
   const trunks = useRef<THREE.InstancedMesh>(null!)
   const crowns = useRef<THREE.InstancedMesh>(null!)
@@ -58,6 +59,17 @@ export function StreamingRoadWorld() {
 
     const dummy = new THREE.Object3D()
     const color = new THREE.Color()
+    const whiteVertices: number[] = []
+    const yellowVertices: number[] = []
+    const addDash = (vertices: number[], x: number, z: number) => {
+      const halfX = 0.075
+      const halfZ = LANE_DASH_LENGTH / 2
+      const y = 0.008
+      vertices.push(
+        x - halfX, y, z - halfZ, x + halfX, y, z - halfZ, x + halfX, y, z + halfZ,
+        x - halfX, y, z - halfZ, x + halfX, y, z + halfZ, x - halfX, y, z + halfZ,
+      )
+    }
     const set = (
       mesh: THREE.InstancedMesh,
       index: number,
@@ -88,18 +100,15 @@ export function StreamingRoadWorld() {
       for (let marking = 0; marking < MAX_INTERNAL_MARKINGS; marking += 1) {
         const markingX = layout.internalMarkings[marking]
         for (let dash = 0; dash < DASHES_PER_TILE; dash += 1) {
-          const instance = (slot * MAX_INTERNAL_MARKINGS + marking) * DASHES_PER_TILE + dash
           if (markingX === undefined) {
-            set(laneDashes.current, instance, 0, 0, 0, 0, 0, 0)
             continue
           }
           const z = dashOrigin + Math.ceil((tileMin - dashOrigin) / LANE_DASH_PERIOD) * LANE_DASH_PERIOD
             + dash * LANE_DASH_PERIOD
           if (z >= tileCenter + ROAD_TILE_LENGTH / 2) {
-            set(laneDashes.current, instance, 0, 0, 0, 0, 0, 0)
           } else {
-            set(laneDashes.current, instance, markingX, 0.007, z - worldOriginZ)
-            laneDashes.current.setColorAt(instance, color.set(Math.abs(markingX) < 0.01 ? '#e8ca4a' : '#f0f0f0'))
+            const vertices = Math.abs(markingX) < 0.01 ? yellowVertices : whiteVertices
+            addDash(vertices, markingX, z - worldOriginZ)
           }
         }
       }
@@ -139,7 +148,14 @@ export function StreamingRoadWorld() {
       }
     }
 
-    const meshes: MeshRef[] = [curbs, laneDashes, curbStripes, trunks, crowns, buildings, roofs]
+    const updateGeometry = (geometry: THREE.BufferGeometry, vertices: number[]) => {
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
+      geometry.computeBoundingSphere()
+    }
+    updateGeometry(laneWhiteGeometry.current, whiteVertices)
+    updateGeometry(laneYellowGeometry.current, yellowVertices)
+
+    const meshes: MeshRef[] = [curbs, curbStripes, trunks, crowns, buildings, roofs]
     for (const meshRef of meshes) {
       meshRef.current.instanceMatrix.needsUpdate = true
       if (meshRef.current.instanceColor) meshRef.current.instanceColor.needsUpdate = true
@@ -183,10 +199,14 @@ export function StreamingRoadWorld() {
         <boxGeometry args={[CURB_WIDTH, CURB_HEIGHT, ROAD_TILE_LENGTH]} />
         <meshStandardMaterial color="#d9b94a" roughness={0.8} />
       </instancedMesh>
-      <instancedMesh ref={laneDashes} args={[undefined, undefined, TILE_COUNT * DASHES_PER_TILE * MAX_INTERNAL_MARKINGS]} rotation={planeRotation} frustumCulled={false}>
-        <planeGeometry args={[0.15, LANE_DASH_LENGTH]} />
-        <meshBasicMaterial color="#f0f0f0" />
-      </instancedMesh>
+      <mesh frustumCulled={false}>
+        <bufferGeometry ref={laneWhiteGeometry} />
+        <meshBasicMaterial color="#f0f0f0" side={THREE.DoubleSide} />
+      </mesh>
+      <mesh frustumCulled={false}>
+        <bufferGeometry ref={laneYellowGeometry} />
+        <meshBasicMaterial color="#e8ca4a" side={THREE.DoubleSide} />
+      </mesh>
       <instancedMesh ref={curbStripes} args={[undefined, undefined, TILE_COUNT * CURB_STRIPES_PER_TILE * 2]} castShadow receiveShadow frustumCulled={false}>
         <boxGeometry args={[CURB_WIDTH + 0.005, CURB_HEIGHT + 0.005, CURB_STRIPE_LENGTH]} />
         <meshStandardMaterial color="#26282a" roughness={0.85} />
