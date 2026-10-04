@@ -42,8 +42,8 @@ export function Hatchback({ profile = INDIAN_HATCHBACK }: HatchbackProps) {
     }
     if (steerFL.current) steerFL.current.rotation.y = v.steeringAngle
     if (steerFR.current) steerFR.current.rotation.y = v.steeringAngle
-    // All wheels spin together (arcade simplification). Spin the tire mesh
-    // itself so the wheel body does not wobble.
+    // Keep steering yaw on the outer steer group; spin the wheel about X
+    // so the tire rolls forward instead of rotating like a steering wheel.
     const spin = v.wheelSpin
     const setSpin = (g: THREE.Group | null) => {
       if (g) g.rotation.x = spin
@@ -313,11 +313,11 @@ function Wheel({
     <group position={[x, wheelRadius, z]}>
       <group ref={steerRef}>
         <group ref={groupRef}>
-          <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <mesh castShadow>
             <cylinderGeometry args={[wheelRadius, wheelRadius, wheelWidth, 20]} />
             <meshStandardMaterial color="#141416" roughness={0.85} />
           </mesh>
-          <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <mesh>
             <cylinderGeometry
               args={[wheelRadius * 0.5, wheelRadius * 0.5, wheelWidth + 0.02, 16]}
             />
