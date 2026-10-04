@@ -10,6 +10,7 @@ import type { CoachingInstruction } from '../drills/DrivingDrill'
 import { getActiveDrill } from '../sim/SimulationLoop'
 import { loadAttempts, saveAttempt, type AttemptRecord } from '../drills/attemptHistory'
 import { INDIAN_HATCHBACK } from '../sim/vehicle'
+import type { RoadLaneCount } from '../sim/road'
 
 interface Props {
   onExit: () => void
@@ -34,10 +35,13 @@ export default function Simulator({ onExit }: Props) {
   const cycleCamera = useUI((s) => s.cycleCamera)
   const requestReset = useUI((s) => s.requestReset)
   const setResult = useUI((s) => s.setResult)
+  const roadLanes = useUI((s) => s.roadLanes)
+  const setRoadLanes = useUI((s) => s.setRoadLanes)
   void sceneRevision
 
   const handleReset = useCallback(() => requestReset(), [requestReset])
   const handleCamera = useCallback(() => cycleCamera(), [cycleCamera])
+  const reversing = gear === 'R' || reverse
   const handleFinish = useCallback(() => {
     const drill = getActiveDrill()
     if (drill.id === 'free-drive') return
@@ -92,6 +96,24 @@ export default function Simulator({ onExit }: Props) {
             </div>
           </div>
           <DrillSelector />
+          <label className="flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-[11px] text-white/80 backdrop-blur">
+            <span className="hidden sm:inline">Road</span>
+            <select
+              aria-label="Road lanes"
+              value={roadLanes}
+              onChange={(event) => {
+                const lanes = Number(event.target.value) as RoadLaneCount
+                setRoadLanes(lanes)
+                requestReset()
+              }}
+              className="bg-transparent font-semibold text-white outline-none"
+            >
+              <option value="1" className="bg-slate-900">1 lane</option>
+              <option value="2" className="bg-slate-900">2 lanes</option>
+              <option value="4" className="bg-slate-900">4 lanes</option>
+              <option value="6" className="bg-slate-900">6 lanes</option>
+            </select>
+          </label>
         </div>
 
         <div className="pointer-events-auto flex justify-end gap-1 sm:gap-2">
@@ -109,10 +131,10 @@ export default function Simulator({ onExit }: Props) {
             onClick={handleCamera}
             disabled={mode === 'exam'}
             className="rounded-lg bg-black/60 px-2.5 py-2 text-sm text-white backdrop-blur hover:bg-black/80 sm:px-3"
-            title={mode === 'exam' ? 'Driver view is fixed in Exam mode' : 'Cycle Driver, Top and Reverse cameras (C)'}
+            title={mode === 'exam' ? 'Driver view is fixed in Exam mode' : reversing ? 'Cycle Driver, Top, Chase and Reverse cameras (C)' : 'Cycle Driver, Top and Chase cameras (C)'}
             aria-label={`Camera: ${camera}`}
           >
-            <span aria-hidden="true">📷</span><span className="hidden sm:inline"> {camera === 'driver' ? 'Driver' : camera === 'top' ? 'Top' : 'Reverse'}</span>
+            <span aria-hidden="true">📷</span><span className="hidden sm:inline"> {camera === 'driver' ? 'Driver' : camera === 'top' ? 'Top' : camera === 'chase' ? 'Chase' : 'Reverse'}</span>
           </button>
           <button
             onClick={handleReset}
@@ -268,6 +290,9 @@ function SteeringWheelControl() {
   const steeringDeg = useUI((state) => state.steeringDeg)
   const drag = useRef<{ startX: number; startSteer: number } | null>(null)
   const wheelRotation = (steeringDeg * Math.PI / 180) * INDIAN_HATCHBACK.steeringWheelRatio
+  const steeringLimit = INDIAN_HATCHBACK.maxSteeringAngleDeg
+  const steeringFraction = Math.max(-1, Math.min(1, steeringDeg / steeringLimit))
+  const steeringLabel = Math.abs(steeringFraction) < 0.08 ? 'Center' : `${steeringFraction < 0 ? 'Left' : 'Right'} ${Math.round(Math.abs(steeringFraction) * 2) / 2}×`
 
   const updateFromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return
@@ -285,9 +310,10 @@ function SteeringWheelControl() {
       <div
         role="slider"
         aria-label="Steering wheel"
-        aria-valuemin={-35}
-        aria-valuemax={35}
+        aria-valuemin={-steeringLimit}
+        aria-valuemax={steeringLimit}
         aria-valuenow={Math.round(steeringDeg)}
+        aria-valuetext={`${steeringLabel}, ${Math.round(Math.abs(steeringFraction) * 100)}% lock`}
         tabIndex={0}
         onPointerDown={(event) => {
           event.preventDefault()
@@ -298,15 +324,20 @@ function SteeringWheelControl() {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onLostPointerCapture={endDrag}
-        className="relative h-[5.6rem] w-[5.6rem] touch-none rounded-full border-[0.55rem] border-slate-950/95 bg-slate-800/90 shadow-xl shadow-black/40 backdrop-blur"
+        className="relative h-[5.9rem] w-[5.9rem] touch-none rounded-full border-[0.5rem] border-slate-950/95 bg-gradient-to-br from-slate-700 to-slate-950 shadow-xl shadow-black/50 ring-1 ring-white/20 backdrop-blur"
         style={{ transform: `rotate(${wheelRotation}rad)` }}
       >
+        <span className="pointer-events-none absolute inset-[-0.65rem] rounded-full border border-white/15" />
+        <span className="pointer-events-none absolute left-1/2 top-[-0.72rem] h-2 w-1 -translate-x-1/2 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(253,224,71,0.8)]" />
         <span className="absolute left-1/2 top-1/2 h-1/2 w-1 -translate-x-1/2 -translate-y-full rounded-full bg-slate-300/80" />
         <span className="absolute left-1/2 top-1/2 h-1/2 w-1 -translate-x-1/2 -translate-y-full rotate-[120deg] rounded-full bg-slate-300/80" />
         <span className="absolute left-1/2 top-1/2 h-1/2 w-1 -translate-x-1/2 -translate-y-full -rotate-[120deg] rounded-full bg-slate-300/80" />
         <span className="absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-slate-200/80 bg-slate-950" />
       </div>
-      <span className="mt-1 rounded bg-black/65 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white/80">Steer</span>
+      <div className="mt-1 flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white/85">
+        <span>{steeringLabel}</span><span className="text-white/45">{Math.round(Math.abs(steeringFraction) * 100)}%</span>
+      </div>
+      <div className="mt-0.5 flex w-24 justify-between text-[8px] text-white/40"><span>Full L</span><span>½</span><span>Center</span><span>½</span><span>Full R</span></div>
     </div>
   )
 }

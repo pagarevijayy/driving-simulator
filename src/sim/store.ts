@@ -15,6 +15,7 @@ import { INDIA_CONFIG } from '../sim/config'
 import type { Obstacle } from './obstacles'
 import type { DrivingResult } from '../drills/DrivingDrill'
 import type { VehicleState } from '../sim/vehicle'
+import type { RoadLaneCount } from './road'
 
 // Mutable, non-reactive sim state.
 export const sim = {
@@ -51,6 +52,7 @@ export const sim = {
   // Reference-point markers (for practice-mode overlay).
   referencePoints: [] as ReferencePoint[],
   lastMoveDirection: 0 as -1 | 0 | 1,
+  roadLanes: 2 as RoadLaneCount,
 }
 
 // Transmission is owned by the vehicle state. Every input path must request a
@@ -70,7 +72,7 @@ export function toggleDriveReverse(): boolean {
   return requestGearChange(gear === 'D' ? 'R' : 'D')
 }
 
-export type CameraId = 'driver' | 'top' | 'reverse'
+export type CameraId = 'driver' | 'top' | 'chase' | 'reverse'
 
 export interface TargetArea {
   x: number
@@ -122,6 +124,8 @@ interface UIState {
   setCompletion: (done: boolean, msg: string, visible: boolean) => void
   setResult: (result: DrivingResult | null) => void
   refreshScene: () => void
+  roadLanes: RoadLaneCount
+  setRoadLanes: (lanes: RoadLaneCount) => void
 }
 
 export const useUI = create<UIState>((set) => ({
@@ -131,6 +135,7 @@ export const useUI = create<UIState>((set) => ({
   brake: false,
   reverse: false,
   camera: 'driver',
+  roadLanes: 2,
   resetCount: 0,
   started: false,
   mode: 'practice',
@@ -150,7 +155,10 @@ export const useUI = create<UIState>((set) => ({
   setReverse: (b) => set({ reverse: b }),
   cycleCamera: () =>
     set((s) => {
-      const order: CameraId[] = ['driver', 'top', 'reverse']
+      const reversing = sim.vehicle.gear === 'R' || sim.vehicle.velocity < -0.01
+      const order: CameraId[] = reversing
+        ? ['driver', 'top', 'chase', 'reverse']
+        : ['driver', 'top', 'chase']
       const i = order.indexOf(s.camera)
       return { camera: order[(i + 1) % order.length] }
     }),
@@ -176,6 +184,10 @@ export const useUI = create<UIState>((set) => ({
     completionVisible: result !== null,
   }),
   refreshScene: () => set((state) => ({ sceneRevision: state.sceneRevision + 1 })),
+  setRoadLanes: (lanes) => {
+    sim.roadLanes = lanes
+    set((state) => ({ roadLanes: lanes, sceneRevision: state.sceneRevision + 1 }))
+  },
 }))
 
 // Keyboard input layer — updated by event listeners, read by sim loop.

@@ -3,9 +3,9 @@
 
 import type { DrivingDrill } from './DrivingDrill'
 import { INDIA_CONFIG } from '../sim/config'
-import { resetSim } from '../sim/store'
+import { resetSim, sim } from '../sim/store'
 import { freeDriveObstaclesAt } from '../sim/obstacles'
-import { LEFT_LANE_CENTER_X } from '../sim/road'
+import { leftTrafficLaneCenter } from '../sim/road'
 
 export const FreeDriveDrill: DrivingDrill = {
   id: 'free-drive',
@@ -19,19 +19,19 @@ export const FreeDriveDrill: DrivingDrill = {
     // Indian left-side traffic. Car starts at the left-lane centre.
     // Start in Drive so the learner can accelerate immediately.
     resetSim(INDIA_CONFIG, {
-      startPos: { x: LEFT_LANE_CENTER_X, z: 0 },
+      startPos: { x: leftTrafficLaneCenter(sim.roadLanes), z: 0 },
       heading: 0,
       gear: 'D',
-      obstacles: freeDriveObstaclesAt(0),
+      obstacles: freeDriveObstaclesAt(0, sim.roadLanes),
       drillId: 'free-drive',
     })
   },
   reset: () => {
     resetSim(INDIA_CONFIG, {
-      startPos: { x: LEFT_LANE_CENTER_X, z: 0 },
+      startPos: { x: leftTrafficLaneCenter(sim.roadLanes), z: 0 },
       heading: 0,
       gear: 'D',
-      obstacles: freeDriveObstaclesAt(0),
+      obstacles: freeDriveObstaclesAt(0, sim.roadLanes),
       drillId: 'free-drive',
     })
   },
@@ -48,7 +48,7 @@ export const FreeDriveDrill: DrivingDrill = {
       forwardMoves: 0,
       reverseMoves: 0,
       minCurbDistanceM: 0,
-      finalPosition: { x: LEFT_LANE_CENTER_X, z: 0 },
+      finalPosition: { x: leftTrafficLaneCenter(sim.roadLanes), z: 0 },
       finalAngleDeg: 0,
       distanceFromTargetM: 0,
     },

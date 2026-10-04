@@ -65,7 +65,7 @@ export function SimulationLoop() {
     const clampedDt = Math.min(dt, 1 / 20) // avoid huge steps on lag
     const v = sim.vehicle
     if (sim.drillId === 'free-drive') {
-      sim.obstacles = freeDriveObstaclesAt(v.z)
+      sim.obstacles = freeDriveObstaclesAt(v.z, sim.roadLanes)
     }
     const drive: DriveInput = {
       accelerator: Math.max(input.accelerator, input.touch.accelerator),
@@ -122,6 +122,9 @@ export function SimulationLoop() {
     if (collision.curbDist < sim.minCurbDist) sim.minCurbDist = collision.curbDist
     sim.hasContacted = collision.hasContact
     Object.assign(sim.vehicle, next)
+    if (useUI.getState().camera === 'reverse' && next.gear !== 'R' && next.velocity >= -0.01) {
+      useUI.getState().setCamera('driver')
+    }
 
     // Advance the drill.
     activeDrill.update(sim.vehicle, clampedDt)

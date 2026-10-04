@@ -49,6 +49,22 @@ export function FollowCamera() {
       return
     }
 
+    if (mode === 'chase') {
+      const perspective = camera as THREE.PerspectiveCamera
+      if (perspective.fov !== 55) {
+        perspective.fov = 55
+        perspective.updateProjectionMatrix()
+      }
+      const s = Math.sin(v.heading)
+      const c = Math.cos(v.heading)
+      desired.current.set(v.x + 6.5 * s, v.y + 4.2, v.z + 6.5 * c)
+      camera.position.lerp(desired.current, 1 - Math.pow(0.001, Math.min(dt, 0.1)))
+      camera.up.set(0, 1, 0)
+      lookAt.current.set(v.x - s * 1.2, v.y + 0.8, v.z - c * 1.2)
+      camera.lookAt(lookAt.current)
+      return
+    }
+
     const perspective = camera as THREE.PerspectiveCamera
     if (perspective.fov !== 48) {
       perspective.fov = 48

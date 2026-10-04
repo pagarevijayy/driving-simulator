@@ -3,7 +3,7 @@
 // Obstacles are metre-based world geometry. Environment-owned objects reuse
 // these bounds for collision without rendering a duplicate primitive.
 
-import { CURB_CENTER_X, CURB_WIDTH } from './road'
+import { CURB_WIDTH, getRoadLayout, type RoadLaneCount } from './road'
 import { ROAD_TILE_LENGTH, ROAD_TILE_RADIUS, roadsideScenery, tileIdAt } from './roadWorld'
 
 export type Obstacle = (
@@ -42,14 +42,17 @@ export type Obstacle = (
 ) & { renderedByEnvironment?: boolean }
 
 let freeDriveObstacleTile = Number.NaN
+let freeDriveObstacleLanes: RoadLaneCount = 2
 let freeDriveObstacleCache: Obstacle[] = []
 
 /** Reuse collision records until the player enters a new streamed tile. */
-export function freeDriveObstaclesAt(z: number): Obstacle[] {
+export function freeDriveObstaclesAt(z: number, lanes: RoadLaneCount = 2): Obstacle[] {
   const centerTile = tileIdAt(z)
-  if (centerTile === freeDriveObstacleTile) return freeDriveObstacleCache
+  if (centerTile === freeDriveObstacleTile && lanes === freeDriveObstacleLanes) return freeDriveObstacleCache
   freeDriveObstacleTile = centerTile
+  freeDriveObstacleLanes = lanes
   const centerZ = centerTile * ROAD_TILE_LENGTH
+  const layout = getRoadLayout(lanes)
   const scenery = Array.from(
     { length: ROAD_TILE_RADIUS * 2 + 1 },
     (_, index) => ({ tileId: centerTile + index - ROAD_TILE_RADIUS }),
@@ -72,7 +75,7 @@ export function freeDriveObstaclesAt(z: number): Obstacle[] {
     ...[-1, 1].map((side) => ({
       id: `free-drive-curb-${side}`,
       kind: 'curb' as const,
-      x: side * CURB_CENTER_X,
+      x: side * layout.curbCenterX,
       zMin: centerZ - curbReach,
       zMax: centerZ + curbReach,
       width: CURB_WIDTH,

@@ -6,24 +6,22 @@ import { useLayoutEffect, useRef, type MutableRefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
-  CENTER_DIVIDER_X,
-  CURB_CENTER_X,
   CURB_STRIPE_LENGTH,
   CURB_STRIPE_PERIOD,
   CURB_WIDTH,
   LANE_DASH_LENGTH,
   LANE_DASH_PERIOD,
-  ROAD_EDGE_LINE_X,
   ROAD_LENGTH,
-  ROAD_WIDTH,
-  SHOULDER_CENTER_X,
   SHOULDER_WIDTH,
+  getRoadLayout,
+  type RoadLaneCount,
 } from '../sim/road'
 import { ROAD_TILE_LENGTH, ROAD_TILE_RADIUS, roadsideScenery, tileIdAt } from '../sim/roadWorld'
-import { sim } from '../sim/store'
+import { sim, useUI } from '../sim/store'
 
 const TILE_COUNT = ROAD_TILE_RADIUS * 2 + 1
 const DASHES_PER_TILE = Math.ceil(ROAD_TILE_LENGTH / LANE_DASH_PERIOD) + 1
+const MAX_INTERNAL_MARKINGS = 5
 const TREES_PER_TILE = 6
 const BUILDINGS_PER_TILE = 2
 const CURB_STRIPES_PER_TILE = ROAD_TILE_LENGTH / CURB_STRIPE_PERIOD
@@ -36,19 +34,25 @@ type MeshRef = MutableRefObject<THREE.InstancedMesh>
 export function StreamingRoadWorld() {
   const surfaces = useRef<THREE.Group>(null!)
   const curbs = useRef<THREE.InstancedMesh>(null!)
-  const centerDashes = useRef<THREE.InstancedMesh>(null!)
+  const laneDashes = useRef<THREE.InstancedMesh>(null!)
   const curbStripes = useRef<THREE.InstancedMesh>(null!)
   const trunks = useRef<THREE.InstancedMesh>(null!)
   const crowns = useRef<THREE.InstancedMesh>(null!)
   const buildings = useRef<THREE.InstancedMesh>(null!)
   const roofs = useRef<THREE.InstancedMesh>(null!)
+  const lanes = useUI((state) => state.roadLanes)
   const lastCenterTile = useRef(Number.NaN)
+  const lastLanes = useRef<RoadLaneCount>(lanes)
 
   const updateWorld = () => {
     const centerTile = tileIdAt(sim.vehicle.z)
-    if (centerTile === lastCenterTile.current) return
+    if (lanes !== sim.roadLanes) sim.roadLanes = lanes
+    if (centerTile === lastCenterTile.current && lastLanes.current === lanes) return
     lastCenterTile.current = centerTile
-    surfaces.current.position.z = centerTile * ROAD_TILE_LENGTH
+    lastLanes.current = lanes
+    const layout = getRoadLayout(lanes)
+    const worldOriginZ = centerTile * ROAD_TILE_LENGTH
+    surfaces.current.position.z = worldOriginZ
 
     const dummy = new THREE.Object3D()
     const color = new THREE.Color()
@@ -75,17 +79,26 @@ export function StreamingRoadWorld() {
 
       for (const side of [-1, 1]) {
         const sideIndex = slot * 2 + (side > 0 ? 1 : 0)
-        set(curbs.current, sideIndex, side * CURB_CENTER_X, CURB_HEIGHT / 2, tileCenter)
+        set(curbs.current, sideIndex, side * layout.curbCenterX, CURB_HEIGHT / 2, tileCenter - worldOriginZ)
       }
 
       const dashOrigin = -ROAD_LENGTH / 2 + LANE_DASH_LENGTH / 2
-      for (let dash = 0; dash < DASHES_PER_TILE; dash += 1) {
-        const z = dashOrigin + Math.ceil((tileMin - dashOrigin) / LANE_DASH_PERIOD) * LANE_DASH_PERIOD
-          + dash * LANE_DASH_PERIOD
-        if (z >= tileCenter + ROAD_TILE_LENGTH / 2) {
-          set(centerDashes.current, slot * DASHES_PER_TILE + dash, 0, 0, 0, 0, 0, 0)
-        } else {
-          set(centerDashes.current, slot * DASHES_PER_TILE + dash, CENTER_DIVIDER_X, 0.007, z)
+      for (let marking = 0; marking < MAX_INTERNAL_MARKINGS; marking += 1) {
+        const markingX = layout.internalMarkings[marking]
+        for (let dash = 0; dash < DASHES_PER_TILE; dash += 1) {
+          const instance = (slot * MAX_INTERNAL_MARKINGS + marking) * DASHES_PER_TILE + dash
+          if (markingX === undefined) {
+            set(laneDashes.current, instance, 0, 0, 0, 0, 0, 0)
+            continue
+          }
+          const z = dashOrigin + Math.ceil((tileMin - dashOrigin) / LANE_DASH_PERIOD) * LANE_DASH_PERIOD
+            + dash * LANE_DASH_PERIOD
+          if (z >= tileCenter + ROAD_TILE_LENGTH / 2) {
+            set(laneDashes.current, instance, 0, 0, 0, 0, 0, 0)
+          } else {
+            set(laneDashes.current, instance, markingX, 0.007, z - worldOriginZ)
+            laneDashes.current.setColorAt(instance, color.set(Math.abs(markingX) < 0.01 ? '#e8ca4a' : '#f0f0f0'))
+          }
         }
       }
 
@@ -95,7 +108,7 @@ export function StreamingRoadWorld() {
         const z = firstStripe + stripe * CURB_STRIPE_PERIOD
         for (const side of [-1, 1]) {
           const index = (slot * CURB_STRIPES_PER_TILE + stripe) * 2 + (side > 0 ? 1 : 0)
-          set(curbStripes.current, index, side * CURB_CENTER_X, CURB_HEIGHT / 2, z)
+          set(curbStripes.current, index, side * layout.curbCenterX, CURB_HEIGHT / 2, z - worldOriginZ)
         }
       }
 
@@ -104,8 +117,8 @@ export function StreamingRoadWorld() {
         const tree = scenery.trees[index]
         const instance = slot * TREES_PER_TILE + index
         const scale = tree.scale
-        set(trunks.current, instance, tree.x, 1.1 * scale, tileCenter + tree.z, scale, scale, scale)
-        set(crowns.current, instance, tree.x, 2.65 * scale, tileCenter + tree.z, 1.15 * scale, 1.05 * scale, 1.15 * scale)
+        set(trunks.current, instance, tree.x, 1.1 * scale, tileCenter + tree.z - worldOriginZ, scale, scale, scale)
+        set(crowns.current, instance, tree.x, 2.65 * scale, tileCenter + tree.z - worldOriginZ, 1.15 * scale, 1.05 * scale, 1.15 * scale)
       }
 
       for (let index = 0; index < BUILDINGS_PER_TILE; index += 1) {
@@ -116,7 +129,7 @@ export function StreamingRoadWorld() {
           set(roofs.current, instance, 0, -100, 0, 0, 0, 0)
           continue
         }
-        const z = tileCenter + building.z
+        const z = tileCenter + building.z - worldOriginZ
         set(buildings.current, instance, building.x, building.height / 2, z, building.width, building.height, building.depth)
         set(roofs.current, instance, building.x, building.height + 0.16, z, building.width * 1.12, 0.32, building.depth * 1.12)
         buildings.current.setColorAt(instance, color.set(BUILDING_COLORS[building.color]))
@@ -124,7 +137,7 @@ export function StreamingRoadWorld() {
       }
     }
 
-    const meshes: MeshRef[] = [curbs, centerDashes, curbStripes, trunks, crowns, buildings, roofs]
+    const meshes: MeshRef[] = [curbs, laneDashes, curbStripes, trunks, crowns, buildings, roofs]
     for (const meshRef of meshes) {
       meshRef.current.instanceMatrix.needsUpdate = true
       if (meshRef.current.instanceColor) meshRef.current.instanceColor.needsUpdate = true
@@ -139,6 +152,7 @@ export function StreamingRoadWorld() {
 
   const planeRotation: [number, number, number] = [-Math.PI / 2, 0, 0]
   const activeLength = TILE_COUNT * ROAD_TILE_LENGTH
+  const layout = getRoadLayout(lanes)
   return (
     <group>
       <group ref={surfaces}>
@@ -147,17 +161,17 @@ export function StreamingRoadWorld() {
           <meshStandardMaterial color="#6f7d50" roughness={1} />
         </mesh>
         <mesh rotation={planeRotation} position={[0, 0.001, 0]} receiveShadow>
-          <planeGeometry args={[ROAD_WIDTH, activeLength]} />
+          <planeGeometry args={[layout.width, activeLength]} />
           <meshStandardMaterial color="#2b2d31" roughness={0.95} />
         </mesh>
         {[-1, 1].map((side) => (
-          <mesh key={`shoulder-${side}`} rotation={planeRotation} position={[side * SHOULDER_CENTER_X, 0.002, 0]} receiveShadow>
+          <mesh key={`shoulder-${side}`} rotation={planeRotation} position={[side * layout.shoulderCenterX, 0.002, 0]} receiveShadow>
             <planeGeometry args={[SHOULDER_WIDTH, activeLength]} />
             <meshStandardMaterial color="#77766c" roughness={0.96} />
           </mesh>
         ))}
         {[-1, 1].map((side) => (
-          <mesh key={`edge-${side}`} rotation={planeRotation} position={[side * ROAD_EDGE_LINE_X, 0.006, 0]}>
+          <mesh key={`edge-${side}`} rotation={planeRotation} position={[side * layout.edgeLineX, 0.006, 0]}>
             <planeGeometry args={[0.15, activeLength]} />
             <meshBasicMaterial color="#f0f0f0" />
           </mesh>
@@ -167,9 +181,9 @@ export function StreamingRoadWorld() {
         <boxGeometry args={[CURB_WIDTH, CURB_HEIGHT, ROAD_TILE_LENGTH]} />
         <meshStandardMaterial color="#d9b94a" roughness={0.8} />
       </instancedMesh>
-      <instancedMesh ref={centerDashes} args={[undefined, undefined, TILE_COUNT * DASHES_PER_TILE]} rotation={planeRotation} frustumCulled={false}>
+      <instancedMesh ref={laneDashes} args={[undefined, undefined, TILE_COUNT * DASHES_PER_TILE * MAX_INTERNAL_MARKINGS]} rotation={planeRotation} frustumCulled={false}>
         <planeGeometry args={[0.15, LANE_DASH_LENGTH]} />
-        <meshBasicMaterial color="#e8ca4a" />
+        <meshBasicMaterial color="#f0f0f0" />
       </instancedMesh>
       <instancedMesh ref={curbStripes} args={[undefined, undefined, TILE_COUNT * CURB_STRIPES_PER_TILE * 2]} castShadow receiveShadow frustumCulled={false}>
         <boxGeometry args={[CURB_WIDTH + 0.005, CURB_HEIGHT + 0.005, CURB_STRIPE_LENGTH]} />
