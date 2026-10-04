@@ -183,7 +183,7 @@ try {
   await page.keyboard.up('KeyW')
   await new Promise((r) => setTimeout(r, 250))
   const laneChangeHud = await page.evaluate(() => document.body.innerText)
-  const laneChangeContacts = Number(laneChangeHud.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
+  const laneChangeContacts = Number(laneChangeHud.match(/contacts\s*(?:·\s*)?(\d+)/i)?.[1] ?? 0)
   const laneChangeX = Number(await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-x')))
   const laneChangeGear = await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-gear'))
   if (laneChangeContacts !== 0 || Math.abs(laneChangeX) <= 0.05 || laneChangeGear !== 'D') {
@@ -199,7 +199,7 @@ try {
   await new Promise((r) => setTimeout(r, 250))
   const longDriveText = await page.evaluate(() => document.body.innerText)
   const longDriveZ = Number(await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-z')))
-  const longDriveContacts = Number(longDriveText.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
+  const longDriveContacts = Number(longDriveText.match(/contacts\s*(?:·\s*)?(\d+)/i)?.[1] ?? 0)
   // Rendering quality can reduce wall-clock simulation distance on slower
   // SwiftShader runs; crossing two streamed tiles is sufficient for this
   // boundary assertion while contacts must remain zero.
@@ -219,7 +219,7 @@ try {
   await page.keyboard.up('KeyW')
   await new Promise((r) => setTimeout(r, 250))
   const freeDriveContactHud = await page.evaluate(() => document.body.innerText)
-  const freeDriveContacts = Number(freeDriveContactHud.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
+  const freeDriveContacts = Number(freeDriveContactHud.match(/contacts\s*(?:·\s*)?(\d+)/i)?.[1] ?? 0)
   const freeDriveSpeed = extractHud(freeDriveContactHud).speed
   if (freeDriveContacts < 1 || freeDriveSpeed !== 0) {
     throw new Error(`Free Drive environment collision failed: contacts=${freeDriveContacts}, speed=${freeDriveSpeed}.`)
@@ -334,7 +334,7 @@ try {
   const ppHud = extractHud(ppText)
   console.log('Parallel parking reverse speed:', ppHud.speed, 'gear:', ppHud.gear)
   if (ppHud.gear !== 'R') throw new Error('Parallel Parking did not start in Reverse.')
-  if (Number(ppText.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0) !== 0) {
+  if (Number(ppText.match(/contacts\s*(?:·\s*)?(\d+)/i)?.[1] ?? 0) !== 0) {
     throw new Error('Straight reverse approach into the parking space was blocked by unexpected geometry.')
   }
   await page.screenshot({ path: `${OUT_DIR}/parallel-reversing.png` })
@@ -373,7 +373,7 @@ try {
   await page.keyboard.up('KeyD')
   await new Promise((r) => setTimeout(r, 250))
   const contactHud = await page.evaluate(() => document.body.innerText)
-  const contacts = Number(contactHud.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
+  const contacts = Number(contactHud.match(/contacts\s*(?:·\s*)?(\d+)/i)?.[1] ?? 0)
   const stoppedSpeed = extractHud(contactHud).speed
   if (contacts < 1 || stoppedSpeed !== 0) {
     throw new Error(`Collision response failed: contacts=${contacts}, speed=${stoppedSpeed}, state=${contactHud.match(/SPEED[\s\S]{0,160}/)?.[0]}.`)

@@ -4,6 +4,7 @@ India-first 3D driving and parking practice simulator.
 
 Free Drive plus nine parking and manoeuvre drills with an RHD hatchback,
 left-side traffic, metric units, Practice/Exam modes, and keyboard/touch input.
+The landing page includes share metadata and a local Open Graph preview image.
 
 ## Stack
 
@@ -23,6 +24,11 @@ left-side traffic, metric units, Practice/Exam modes, and keyboard/touch input.
 - [x] Braking (Space or S)
 - [x] Recycled Free Drive road/scenery tiles for long-distance driving
 - [x] RHD driver, top, chase, and reverse-only cameras
+- [x] Top View as the first camera for new sessions
+- [x] Live Driver View mirror tiles and reflective side/rear mirrors
+- [x] SVG steering-wheel HUD with progressive drag response
+- [x] Expandable collision/correction driving stats
+- [x] Open Graph, Twitter card, canonical and JSON-LD metadata
 - [x] Reset (`T` or Reset button) without overlapping Reverse (`R`)
 - [x] TypeScript `tsc --noEmit` clean
 - [x] No console/page errors in browser smoke test
@@ -41,7 +47,7 @@ left-side traffic, metric units, Practice/Exam modes, and keyboard/touch input.
 | `C`                    | Cycle Driver/Top/Chase; Reverse appears while in R |
 | Gear selector          | Select P / R / N / D (safe low speed only) |
 
-Free Drive starts in **D**. Press `R` to select Reverse, then use `W` / `↑` to reverse. Press `R` again to return to Drive. Shifts are accepted below 1 km/h.
+New sessions open in **Top View** so the complete vehicle and road geometry are immediately visible. Free Drive starts in **D**. Press `R` to select Reverse, then use `W` / `↑` to reverse. Press `R` again to return to Drive. Shifts are accepted below 1 km/h.
 Press `T` to reset the current drill.
 
 ## Architecture
@@ -57,7 +63,8 @@ src/
 `src/sim/road.ts` is the shared source for road width, lane centers, divider,
 edge lines, curbs, and shoulders; the divider is paint and has no collision mesh.
 Free Drive recycles a bounded ring of 96 m tiles with deterministic trees and
-buildings; parking drills keep their world geometry fixed.
+buildings; parking drills keep their world geometry fixed. Streamed markings are
+batched into explicit white and yellow dash geometry under one shared tile group.
 The simulation loop runs inside `useFrame`, owns vehicle and collision updates,
 and mutates a shared `sim` object. The HUD subscribes to Zustand updates at
 ~10 Hz. Every manoeuvre uses the same vehicle, collision, coaching, measurement,
