@@ -24,6 +24,7 @@ export function stepVehicle(
   input: DriveInput,
   profile: VehicleProfile,
   dt: number,
+  roadGrade = 0,
 ): VehicleState {
   if (dt <= 0) return state
 
@@ -58,6 +59,10 @@ export function stepVehicle(
     }
   }
 
+  if (!brakeApplied && !parked && roadGrade !== 0) {
+    velocity -= roadGrade * 9.81 * dt
+  }
+
   if (allowForward && !brakeApplied) {
     velocity += input.accelerator * MAX_ACCEL * dt
     if (velocity > maxForward) velocity = maxForward
@@ -74,7 +79,10 @@ export function stepVehicle(
     const wantsMotion =
       (allowForward && velocity > 0 && input.accelerator > 0) ||
       (allowReverse && velocity < 0 && input.reverse > 0)
-    if (!wantsMotion) velocity = applyRolling(velocity, ENGINE_BRAKE, dt)
+    if (!wantsMotion) {
+      const coastDeceleration = roadGrade === 0 ? ENGINE_BRAKE : ROLL_RESISTANCE
+      velocity = applyRolling(velocity, coastDeceleration, dt)
+    }
   }
 
   // --- Kinematics (bicycle model) ---
@@ -99,8 +107,7 @@ export function stepVehicle(
     z += -Math.cos(heading) * velocity * dt
   }
 
-  const wheelRadius = 0.3
-  wheelSpin += (velocity / wheelRadius) * dt
+  wheelSpin += (velocity / profile.wheelRadius) * dt
 
   return {
     x,

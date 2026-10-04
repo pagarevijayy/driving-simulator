@@ -2,9 +2,12 @@
 // Each obstacle is re-rendered when the drill changes (obstacles array ref changes).
 
 import { sim } from '../sim/store'
+import { useUI } from '../sim/store'
 
 export function Obstacles() {
+  const revision = useUI((state) => state.sceneRevision)
   const obstacles = sim.obstacles
+  void revision
   if (obstacles.length === 0) return null
 
   return (

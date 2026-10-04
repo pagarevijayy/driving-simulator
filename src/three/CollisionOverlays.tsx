@@ -5,9 +5,8 @@ import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { sim } from '../sim/store'
-import { INDIAN_HATCHBACK } from '../sim/vehicle'
-import { ParallelParkingLayout as L } from '../drills/ParallelParkingDrill'
-import { computeCollisions } from '../sim/collision'
+import { Line } from '@react-three/drei'
+import { useUI } from '../sim/store'
 
 export function CollisionOverlays() {
   const contactMat = useMemo(
@@ -18,22 +17,8 @@ export function CollisionOverlays() {
   contactMesh.visible = false
 
   useFrame(() => {
-    const result = computeCollisions(
-      sim.vehicle,
-      INDIAN_HATCHBACK,
-      sim.obstacles,
-    )
-    sim.collisionContacts = result.contacts
-    sim.curbDist = result.curbDist
-    if (result.curbDist < sim.minCurbDist) sim.minCurbDist = result.curbDist
-    if (result.hasContact && !sim.hasContacted) {
-      sim.collisionCount += 1
-    }
-    sim.hasContacted = result.hasContact
-
-    // Visual: red marker at contact point when colliding.
-    if (result.contacts.length > 0) {
-      const c = result.contacts[0]
+    if (sim.collisionContacts.length > 0) {
+      const c = sim.collisionContacts[0]
       contactMesh.position.set(c.x, 0.5, c.z)
       contactMesh.visible = true
     } else {
@@ -46,25 +31,57 @@ export function CollisionOverlays() {
 
 // Parking-space outline for parallel parking.
 export function ParkingSpaceOverlay() {
-  const isPP = sim.drillId === 'parallel-parking'
-  if (!isPP) return null
+  const revision = useUI((state) => state.sceneRevision)
+  const area = sim.targetArea
+  void revision
+  if (!area) return <TrajectoryOverlay />
 
-  const cx = L.PARKED_X
-  const cz = L.SPACE_CENTER_Z
-  const len = L.PARKING_SPACE_LENGTH
-  const wid = L.PARKING_SPACE_WIDTH
-
-  // Yellow dashed outline (4 lines).
   return (
-    <group position={[cx, 0.01, cz]}>
-      {/* Long edges */}
-      <DashedLine length={len} offset={[0, 0, wid / 2]} rotationY={0} />
-      <DashedLine length={len} offset={[0, 0, -wid / 2]} rotationY={0} />
-      {/* Short edges */}
-      <DashedLine length={wid} offset={[0, 0, 0]} rotationY={Math.PI / 2} />
-      <DashedLine length={wid} offset={[0, 0, 0]} rotationY={Math.PI / 2} />
-    </group>
+    <>
+      <group position={[area.x, surfaceHeight(area.z) + 0.015, area.z]} rotation={[0, area.yaw, 0]}>
+        <DashedLine length={area.length} offset={[-area.width / 2, 0, 0]} rotationY={0} />
+        <DashedLine length={area.length} offset={[area.width / 2, 0, 0]} rotationY={0} />
+        <DashedLine length={area.width} offset={[0, 0, -area.length / 2]} rotationY={Math.PI / 2} />
+        <DashedLine length={area.width} offset={[0, 0, area.length / 2]} rotationY={Math.PI / 2} />
+        {sim.referencePoints.map((point) => {
+          const dx = point.x - area.x
+          const dz = point.z - area.z
+          const x = dx * Math.cos(area.yaw) - dz * Math.sin(area.yaw)
+          const z = dx * Math.sin(area.yaw) + dz * Math.cos(area.yaw)
+          return (
+        <group key={`${point.label}-${point.x}-${point.z}`} position={[x, 0, z]}>
+          <mesh position={[0, 0.08, 0]}>
+            <cylinderGeometry args={[0.12, 0.12, 0.05, 12]} />
+            <meshBasicMaterial color="#f4c84a" />
+          </mesh>
+        </group>
+          )
+        })}
+      </group>
+      <TrajectoryOverlay />
+    </>
   )
+}
+
+function TrajectoryOverlay() {
+  const mode = useUI((state) => state.mode)
+  const revision = useUI((state) => state.sceneRevision)
+  void revision
+  if (mode === 'exam' || sim.targetTrajectory.length < 2) return null
+  return (
+    <Line
+      points={sim.targetTrajectory.map((point) => [point.x, surfaceHeight(point.z) + 0.035, point.z] as [number, number, number])}
+      color="#64d7b5"
+      lineWidth={2}
+      dashed
+      dashSize={0.22}
+      gapSize={0.14}
+    />
+  )
+}
+
+function surfaceHeight(z: number): number {
+  return sim.gradeOriginY + (sim.gradeOriginZ - z) * sim.roadGrade
 }
 
 function DashedLine({

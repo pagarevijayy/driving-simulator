@@ -13,11 +13,12 @@
 // Learner starts parked alongside a gap between two parked cars, then
 // reverses into the gap.
 
-import type { DrivingDrill, DrillMetrics } from './DrivingDrill'
+import type { DrivingDrill } from './DrivingDrill'
 import type { Obstacle } from '../sim/obstacles'
 import { INDIA_CONFIG } from '../sim/config'
 import { resetSim, sim } from '../sim/store'
 import { INDIAN_HATCHBACK } from '../sim/vehicle'
+import { scoreTargetArea } from './ManeuverDrills'
 
 // Layout constants (metres).
 const LANE_WIDTH = 3.5
@@ -27,15 +28,59 @@ const PARKING_SPACE_LENGTH = 5.8   // roomy enough for the Altroz with clearance
 const PARKING_SPACE_WIDTH = LANE_WIDTH - 0.4
 
 // World positions.
-const RIGHT_CURB_X = 3.3
-const PARKED_X = RIGHT_CURB_X - PARKED_CAR_WIDTH / 2 - 0.15  // ~1.8
-const START_X = -1.0           // in the driving lane, left of parked cars
-const START_Z = -4.4           // a bit forward of the space
-const CAR_A_Z = 5.6            // ahead of the gap (positive = forward of learner)
-const CAR_B_Z = -1.4           // behind the gap
-const SPACE_CENTER_Z = 2.1     // midpoint of the gap
+const RIGHT_CURB_X = 3.75
+const PARKED_X = RIGHT_CURB_X - 0.25 - PARKED_CAR_WIDTH / 2 - 0.2
+const START_X = -1.4
+const START_Z = -4.8
+const SPACE_CENTER_Z = 2.1
 const SPACE_MIN_Z = SPACE_CENTER_Z - PARKING_SPACE_LENGTH / 2
 const SPACE_MAX_Z = SPACE_CENTER_Z + PARKING_SPACE_LENGTH / 2
+const CAR_A_Z = SPACE_CENTER_Z + PARKING_SPACE_LENGTH / 2 + PARKED_CAR_LENGTH / 2
+const CAR_B_Z = SPACE_CENTER_Z - PARKING_SPACE_LENGTH / 2 - PARKED_CAR_LENGTH / 2
+const TARGET_AREA = {
+  x: 0.4 + PARKING_SPACE_WIDTH / 2,
+  z: SPACE_CENTER_Z,
+  width: PARKING_SPACE_WIDTH,
+  length: PARKING_SPACE_LENGTH,
+  yaw: 0,
+  kind: 'parking' as const,
+}
+
+function trajectory() {
+  const control = { x: PARKED_X - 0.5, z: SPACE_CENTER_Z - 2.3 }
+  return Array.from({ length: 25 }, (_, index) => {
+    const t = index / 24
+    const inverse = 1 - t
+    return {
+      x: inverse * inverse * START_X + 2 * inverse * t * control.x + t * t * PARKED_X,
+      z: inverse * inverse * START_Z + 2 * inverse * t * control.z + t * t * SPACE_CENTER_Z,
+    }
+  })
+}
+
+const REFERENCE_POINTS = [
+  {
+    x: START_X,
+    z: START_Z + 1.5,
+    label: 'Line up with the car ahead',
+    trigger: (state: { x: number; z: number }) => Math.hypot(state.x - START_X, state.z - (START_Z + 1.5)) < 0.65,
+    instruction: 'Pause when your rear axle is level with the other car’s rear bumper.',
+  },
+  {
+    x: PARKED_X - 0.2,
+    z: SPACE_CENTER_Z - 1.1,
+    label: 'Rear-axle pivot',
+    trigger: (state: { x: number; z: number }) => Math.hypot(state.x - (PARKED_X - 0.2), state.z - (SPACE_CENTER_Z - 1.1)) < 0.65,
+    instruction: 'Turn toward the curb; the rear axle is the pivot, not the front bumper.',
+  },
+  {
+    x: PARKED_X,
+    z: SPACE_CENTER_Z,
+    label: 'Straighten in the space',
+    trigger: (state: { x: number; z: number }) => Math.hypot(state.x - PARKED_X, state.z - SPACE_CENTER_Z) < 0.65,
+    instruction: 'Counter-steer to bring the front parallel before stopping.',
+  },
+]
 
 function makeObstacles(): Obstacle[] {
   return [
@@ -83,6 +128,9 @@ function startPose() {
     gear: 'R' as const,
     obstacles: makeObstacles(),
     drillId: 'parallel-parking',
+    targetArea: TARGET_AREA,
+    targetTrajectory: trajectory(),
+    referencePoints: REFERENCE_POINTS,
   }
 }
 
@@ -98,14 +146,13 @@ export const ParallelParkingDrill: DrivingDrill = {
   reset: () => resetSim(INDIA_CONFIG, startPose()),
   update: () => {},
   getCoaching(state) {
-    // Phase 3 will teach reference points. Phase 2 gives coarse guidance.
     const speed = Math.abs(state.velocity)
+    const nextReference = sim.referencePoints.find((point) => !point.trigger?.(state))
+    if (nextReference?.instruction) {
+      return { what: nextReference.instruction, why: nextReference.label, when: 'now' }
+    }
     if (speed < 0.5 && sim.time > 1) {
-      return {
-        what: 'Press 2 for Reverse, then hold S to move backward slowly.',
-        why: 'You need to be in gear R before the car will reverse.',
-        when: 'now',
-      }
+      return { what: 'Select Reverse and ease back at walking pace.', why: 'Slow movement gives time to read the rear-axle pivot.' }
     }
     if (state.velocity < -0.3 && Math.abs(state.steeringAngle) < 0.1) {
       return {
@@ -117,42 +164,7 @@ export const ParallelParkingDrill: DrivingDrill = {
     return null
   },
   evaluate(state) {
-    // Completion: car is within the parking space bounds, roughly aligned,
-    // and stopped. Heading of 0 or π both count as parallel.
-    const nearParallel =
-      Math.abs(state.heading) < 0.15 ||
-      Math.abs(state.heading - Math.PI) < 0.15 ||
-      Math.abs(state.heading + Math.PI) < 0.15
-    const inSpaceZ =
-      state.z > SPACE_MIN_Z - 0.5 && state.z < SPACE_MAX_Z + 0.5
-    const inSpaceX =
-      Math.abs(state.x - PARKED_X) < PARKING_SPACE_WIDTH / 2
-    const stopped = Math.abs(state.velocity) < 0.2
-    const done = nearParallel && inSpaceZ && inSpaceX && stopped
-
-    const minCurb = sim.minCurbDist === Infinity ? 99 : sim.minCurbDist
-    const metrics: DrillMetrics = {
-      timeSeconds: sim.time,
-      collisions: sim.collisionCount,
-      corrections: sim.correctionCount,
-      forwardMoves: sim.forwardMoves,
-      reverseMoves: sim.reverseMoves,
-      minCurbDistanceM: Math.min(minCurb, 99),
-      finalPosition: { x: state.x, z: state.z },
-      finalAngleDeg: (state.heading * 180) / Math.PI,
-      distanceFromTargetM: Math.hypot(
-        state.x - PARKED_X,
-        state.z - SPACE_CENTER_Z,
-      ),
-    }
-    return {
-      completed: done,
-      passed: done && sim.collisionCount === 0 && sim.correctionCount <= 2,
-      message: done
-        ? 'Parked! Check your clearance.'
-        : 'Not parked yet. Keep going.',
-      metrics,
-    }
+    return scoreTargetArea(state, TARGET_AREA)
   },
 }
 
@@ -169,6 +181,7 @@ export const ParallelParkingLayout = {
   RIGHT_CURB_X,
   START_X,
   START_Z,
+  TARGET_AREA,
 }
 
 void INDIAN_HATCHBACK

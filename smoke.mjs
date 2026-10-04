@@ -28,6 +28,18 @@ function extractHud(text) {
   }
 }
 
+async function selectDrill(page, drillId) {
+  await page.select('select[aria-label="Choose driving drill"]', drillId)
+}
+
+async function clickButton(page, label) {
+  await page.evaluate((text) => {
+    const button = Array.from(document.querySelectorAll('button'))
+      .find((candidate) => candidate.textContent?.includes(text))
+    button?.click()
+  }, label)
+}
+
 const browser = await puppeteer.launch({
   executablePath: EXE,
   headless: 'new',
@@ -92,20 +104,12 @@ try {
   console.log('Onboarding dismissed.')
 
   // Switch to Parallel Parking drill.
-  await page.evaluate(() => {
-    const buttons = Array.from(document.querySelectorAll('button'))
-    const btn = buttons.find((b) => b.textContent?.includes('Parallel Parking'))
-    btn?.click()
-  })
+  await selectDrill(page, 'parallel-parking')
   await new Promise((r) => setTimeout(r, 500))
   console.log('Switched to Parallel Parking.')
 
   // Switch back to Free Drive for the driving test.
-  await page.evaluate(() => {
-    const buttons = Array.from(document.querySelectorAll('button'))
-    const btn = buttons.find((b) => b.textContent?.includes('Free Drive'))
-    btn?.click()
-  })
+  await selectDrill(page, 'free-drive')
   await new Promise((r) => setTimeout(r, 500))
 
   // Free Drive starts in D gear now. Hold W to accelerate.
@@ -142,30 +146,132 @@ try {
   await page.screenshot({ path: `${OUT_DIR}/free-drive-top.png` })
 
   // Switch back to Parallel Parking and verify obstacles render.
-  await page.evaluate(() => {
-    const buttons = Array.from(document.querySelectorAll('button'))
-    const btn = buttons.find((b) => b.textContent?.includes('Parallel Parking'))
-    btn?.click()
-  })
+  await selectDrill(page, 'parallel-parking')
   await new Promise((r) => setTimeout(r, 1000))
   await page.screenshot({ path: `${OUT_DIR}/parallel-parking.png` })
   console.log('Parallel parking screenshot saved.')
 
+  const drillIds = [
+    'free-drive', 'parallel-parking', 'reverse-bay-parking',
+    'forward-bay-parking', 'angled-parking', 'reverse-s',
+    'three-point-turn', 'u-turn', 'hill-start', 'pull-over-reverse',
+  ]
+  for (const drillId of drillIds) {
+    await selectDrill(page, drillId)
+    const selected = await page.$eval('select[aria-label="Choose driving drill"]', (el) => el.value)
+    if (selected !== drillId) throw new Error(`Could not select drill ${drillId}.`)
+  }
+  await selectDrill(page, 'parallel-parking')
+  await new Promise((r) => setTimeout(r, 250))
+
   // In parallel parking, the car starts in R gear. Hold S to reverse.
   await page.keyboard.down('KeyS') // reverse
   await new Promise((r) => setTimeout(r, 2000))
+  await page.keyboard.up('KeyS')
+  await new Promise((r) => setTimeout(r, 250))
   const ppHud = extractHud(await page.evaluate(() => document.body.innerText))
   console.log('Parallel parking reverse speed:', ppHud.speed, 'gear:', ppHud.gear)
+  if (ppHud.gear !== 'R') throw new Error('Parallel Parking did not start in Reverse.')
   await page.screenshot({ path: `${OUT_DIR}/parallel-reversing.png` })
 
   // Steer while reversing to test collision.
   await page.keyboard.down('KeyA') // steer
   await new Promise((r) => setTimeout(r, 1500))
   await page.keyboard.up('KeyA')
-  await page.keyboard.up('KeyS')
   await page.keyboard.down('Space')
   await new Promise((r) => setTimeout(r, 600))
   await page.keyboard.up('Space')
+
+  await clickButton(page, 'Finish')
+  await page.waitForFunction(() => document.body.innerText.includes('PRACTICE RESULT'))
+  const resultText = await page.evaluate(() => document.body.innerText)
+  if (!resultText.includes('CONTACTS') || !resultText.includes('CLOSEST CURB')) {
+    throw new Error('Submitted result is missing live simulation measurements.')
+  }
+  const historyCount = await page.evaluate(() => {
+    const attempts = JSON.parse(localStorage.getItem('practice-parking-attempts-v1') || '[]')
+    return attempts.length
+  })
+  if (historyCount < 1) throw new Error('Submitted attempt was not saved.')
+  await clickButton(page, 'Retry')
+  await new Promise((r) => setTimeout(r, 300))
+
+  await selectDrill(page, 'reverse-bay-parking')
+  await new Promise((r) => setTimeout(r, 150))
+  await selectDrill(page, 'parallel-parking')
+  await new Promise((r) => setTimeout(r, 300))
+  await page.keyboard.down('KeyD')
+  await new Promise((r) => setTimeout(r, 600))
+  await page.keyboard.down('KeyS')
+  await new Promise((r) => setTimeout(r, 5800))
+  await page.keyboard.up('KeyS')
+  await page.keyboard.up('KeyD')
+  await new Promise((r) => setTimeout(r, 250))
+  const contactHud = await page.evaluate(() => document.body.innerText)
+  const contacts = Number(contactHud.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
+  const stoppedSpeed = extractHud(contactHud).speed
+  if (contacts < 1 || stoppedSpeed !== 0) {
+    throw new Error(`Collision response failed: contacts=${contacts}, speed=${stoppedSpeed}, state=${contactHud.match(/SPEED[\s\S]{0,160}/)?.[0]}.`)
+  }
+
+  await clickButton(page, 'exam')
+  await new Promise((r) => setTimeout(r, 350))
+  await clickButton(page, 'Finish')
+  await page.waitForFunction(() => document.body.innerText.includes('EXAM RESULT'))
+  await page.keyboard.down('KeyS')
+  await new Promise((r) => setTimeout(r, 500))
+  await page.keyboard.up('KeyS')
+  const examHud = extractHud(await page.evaluate(() => document.body.innerText))
+  if (examHud.speed !== 0) throw new Error('Exam simulation continued moving after submission.')
+  await clickButton(page, 'Retry')
+  await new Promise((r) => setTimeout(r, 300))
+
+  await clickButton(page, 'practice')
+  await selectDrill(page, 'hill-start')
+  await page.keyboard.press('Digit4')
+  await new Promise((r) => setTimeout(r, 900))
+  const hillHud = extractHud(await page.evaluate(() => document.body.innerText))
+  if (hillHud.gear !== 'D' || hillHud.speed === 0) {
+    throw new Error('Hill Start did not produce downhill rollback after releasing Park.')
+  }
+
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 })
+  await selectDrill(page, 'parallel-parking')
+  await new Promise((r) => setTimeout(r, 350))
+  const mobileBounds = await page.evaluate(() => {
+    const selectors = [
+      'button[aria-label="Back to home"]',
+      'select[aria-label="Choose driving drill"]',
+      'button[aria-label="Finish manoeuvre"]',
+      'button[aria-label^="Camera:"]',
+      'button[aria-label="Reset attempt"]',
+      'button[aria-label="Steer left"]',
+      'button[aria-label="Accelerate"]',
+      'button[aria-label="Reverse"]',
+      'button[aria-label="Brake"]',
+    ]
+    return selectors.map((selector) => {
+      const element = document.querySelector(selector)
+      if (!element) return { selector, missing: true }
+      const rect = element.getBoundingClientRect()
+      return { selector, right: rect.right, bottom: rect.bottom }
+    })
+  })
+  if (mobileBounds.some((bounds) => bounds.missing || bounds.right > 391 || bounds.bottom > 845)) {
+    throw new Error(`Mobile controls are clipped: ${JSON.stringify(mobileBounds)}`)
+  }
+  const reverseBounds = await page.$eval('button[aria-label="Reverse"]', (element) => {
+    const rect = element.getBoundingClientRect()
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+  })
+  await page.mouse.move(reverseBounds.x, reverseBounds.y)
+  await page.mouse.down()
+  await new Promise((r) => setTimeout(r, 1200))
+  await page.mouse.up()
+  await new Promise((r) => setTimeout(r, 250))
+  const touchSpeed = Number((await page.evaluate(() => document.body.innerText)).match(/(\d+) km\/h ·/)?.[1] ?? 0)
+  if (touchSpeed <= 0) throw new Error('Touch reverse input did not move the vehicle.')
+  await page.screenshot({ path: `${OUT_DIR}/mobile-parking.png` })
 
   // Reset.
   await page.keyboard.press('KeyR')

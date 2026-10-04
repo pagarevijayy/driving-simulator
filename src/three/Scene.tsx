@@ -13,7 +13,7 @@ export function Scene() {
   return (
     <Canvas
       shadows
-      dpr={[1, 2]}
+      dpr={[1, 1.5]}
       camera={{
         position: [0, 5, 8],
         fov: 55,

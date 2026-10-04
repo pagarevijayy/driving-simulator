@@ -51,14 +51,14 @@ export function carCorners(
   const c = Math.cos(heading)
   // Local corners (vehicle frame: +X = right, -Z = forward).
   const local: { x: number; z: number }[] = [
-    { x: -hw, z: hl },  // front-left
-    { x: hw, z: hl },   // front-right
-    { x: hw, z: -hl },  // rear-right
-    { x: -hw, z: -hl }, // rear-left
+    { x: -hw, z: -hl }, // front-left
+    { x: hw, z: -hl },  // front-right
+    { x: hw, z: hl },   // rear-right
+    { x: -hw, z: hl },  // rear-left
   ]
-  // Rotate to world: world_x = x + (lx*c - lz*s); world_z = z + (lx*s + lz*c)
+  // Match THREE.Object3D rotation.y: x' = x*cos + z*sin, z' = -x*sin + z*cos.
   return local.map((p) => ({
-    x: x + p.x * c - p.z * s,
-    z: z + p.x * s + p.z * c,
+    x: x + p.x * c + p.z * s,
+    z: z - p.x * s + p.z * c,
   }))
 }

@@ -21,6 +21,9 @@ export const sim = {
   vehicle: createInitialVehicleState(),
   traffic: INDIA_CONFIG,
   time: 0,        // sim seconds since reset
+  roadGrade: 0,
+  gradeOriginZ: 0,
+  gradeOriginY: 0,
   // Live collision results for this frame, filled by updateCollision().
   collisionContacts: [] as { x: number; z: number; obstacleId: string }[],
   curbDist: Infinity,
@@ -44,15 +47,30 @@ export const sim = {
   completion: null as DrivingResult | null,
   // Curved target trajectory for the active drill (for practice-mode overlay).
   targetTrajectory: [] as { x: number; z: number }[],
+  targetArea: null as TargetArea | null,
   // Reference-point markers (for practice-mode overlay).
-  referencePoints: [] as Array<{
-    x: number; z: number; label: string;
-    trigger?: (state: VehicleState) => boolean;
-    instruction?: string;
-  }>,
+  referencePoints: [] as ReferencePoint[],
+  lastMoveDirection: 0 as -1 | 0 | 1,
 }
 
 export type CameraId = 'chase' | 'top' | 'driver'
+
+export interface TargetArea {
+  x: number
+  z: number
+  width: number
+  length: number
+  yaw: number
+  kind: 'parking' | 'finish' | 'pull-over'
+}
+
+export interface ReferencePoint {
+  x: number
+  z: number
+  label: string
+  trigger?: (state: VehicleState) => boolean
+  instruction?: string
+}
 
 interface UIState {
   speedKmh: number
@@ -71,6 +89,8 @@ interface UIState {
   completed: boolean
   completionMessage: string
   completionVisible: boolean
+  result: DrivingResult | null
+  sceneRevision: number
   setSpeed: (v: number) => void
   setSteering: (v: number) => void
   setGear: (g: Gear) => void
@@ -83,6 +103,8 @@ interface UIState {
   setMode: (m: 'practice' | 'exam') => void
   setCounters: (c: number, co: number, cd: number, t: number) => void
   setCompletion: (done: boolean, msg: string, visible: boolean) => void
+  setResult: (result: DrivingResult | null) => void
+  refreshScene: () => void
 }
 
 export const useUI = create<UIState>((set) => ({
@@ -102,6 +124,8 @@ export const useUI = create<UIState>((set) => ({
   completed: false,
   completionMessage: '',
   completionVisible: false,
+  result: null,
+  sceneRevision: 0,
   setSpeed: (v) => set({ speedKmh: v }),
   setSteering: (v) => set({ steeringDeg: v }),
   setGear: (g) => set({ gear: g }),
@@ -118,6 +142,7 @@ export const useUI = create<UIState>((set) => ({
     resetCount: s.resetCount + 1,
     completionVisible: false,
     completed: false,
+    result: null,
   })),
   markStarted: () => set({ started: true }),
   setMode: (m) => set({ mode: m }),
@@ -127,6 +152,13 @@ export const useUI = create<UIState>((set) => ({
   setCompletion: (done, msg, visible) => set({
     completed: done, completionMessage: msg, completionVisible: visible,
   }),
+  setResult: (result) => set({
+    result,
+    completed: result?.passed ?? false,
+    completionMessage: result?.message ?? '',
+    completionVisible: result !== null,
+  }),
+  refreshScene: () => set((state) => ({ sceneRevision: state.sceneRevision + 1 })),
 }))
 
 // Keyboard input layer — updated by event listeners, read by sim loop.
@@ -135,6 +167,7 @@ export const input = {
   brake: 0,
   reverse: 0,
   steer: 0,
+  touch: { accelerator: 0, brake: 0, reverseOrBrake: 0, steer: 0 },
   gear: 'P' as Gear,
   keys: new Set<string>(),
 }
@@ -148,6 +181,11 @@ export function resetSim(
     obstacles?: Obstacle[]
     drillId?: string
     isTestMode?: boolean
+    targetArea?: TargetArea | null
+    targetTrajectory?: { x: number; z: number }[]
+    referencePoints?: ReferencePoint[]
+    roadGrade?: number
+    gradeOrigin?: { z: number; y: number }
   } = {},
 ): void {
   const v = createInitialVehicleState()
@@ -160,6 +198,9 @@ export function resetSim(
   sim.vehicle = v
   sim.traffic = traffic
   sim.time = 0
+  sim.roadGrade = opts.roadGrade ?? 0
+  sim.gradeOriginZ = opts.gradeOrigin?.z ?? 0
+  sim.gradeOriginY = opts.gradeOrigin?.y ?? 0
   sim.startedAt = 0
   sim.collisionContacts = []
   sim.curbDist = Infinity
@@ -176,13 +217,21 @@ export function resetSim(
   sim.drillId = opts.drillId ?? 'free-drive'
   sim.isTestMode = opts.isTestMode ?? useUI.getState().mode === 'exam'
   sim.completion = null
-  sim.targetTrajectory = []
-  sim.referencePoints = []
+  sim.targetArea = opts.targetArea ?? null
+  sim.targetTrajectory = opts.targetTrajectory ?? []
+  sim.referencePoints = opts.referencePoints ?? []
+  sim.lastMoveDirection = 0
   // Reset input state so keys held before reset don't leak in.
   input.keys.clear()
   input.accelerator = 0
   input.brake = 0
   input.reverse = 0
   input.steer = 0
+  input.touch.accelerator = 0
+  input.touch.brake = 0
+  input.touch.reverseOrBrake = 0
+  input.touch.steer = 0
   input.gear = opts.gear ?? 'P'
+  useUI.getState().setResult(null)
+  useUI.getState().refreshScene()
 }

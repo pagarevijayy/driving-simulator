@@ -46,6 +46,10 @@ export function useKeyboardControls(): void {
       input.brake = 0
       input.reverse = 0
       input.steer = 0
+      input.touch.accelerator = 0
+      input.touch.brake = 0
+      input.touch.reverseOrBrake = 0
+      input.touch.steer = 0
     }
 
     window.addEventListener('keydown', down)

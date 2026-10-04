@@ -14,10 +14,6 @@ export default function LandingPage({ onStart }: Props) {
           <span className="text-2xl">🦞</span>
           <span className="font-semibold tracking-tight">Practice Parking</span>
         </div>
-        <nav className="hidden gap-6 text-sm text-white/70 md:flex">
-          <a className="hover:text-white" href="#features">Features</a>
-          <a className="hover:text-white" href="#about">About</a>
-        </nav>
       </header>
 
       {/* Hero */}
@@ -45,15 +41,9 @@ export default function LandingPage({ onStart }: Props) {
             >
               Start Practicing →
             </button>
-            <button
-              onClick={onStart}
-              className="rounded-xl border border-white/20 bg-white/5 px-6 py-3.5 text-base font-medium text-white backdrop-blur transition hover:bg-white/10"
-            >
-              Practice Licence Test
-            </button>
           </div>
           <p className="mt-4 text-xs text-white/40">
-            Free drive · Phase 1 of 6 · Keyboard controls · WASD / Arrows / Space / R / C
+            Practice and exam modes · Keyboard controls · WASD / Arrows / Space / R / C
           </p>
         </div>
       </main>
@@ -71,8 +61,8 @@ export default function LandingPage({ onStart }: Props) {
           />
           <Feature
             icon="🎯"
-            title="8 Manoeuvres"
-            desc="Parallel, reverse S, bay, 3-point turn, U-turn, hill start."
+            title="9 Manoeuvres"
+            desc="Parking, reverse S, turns, hill starts and pull-overs."
           />
           <Feature
             icon="🧭"
@@ -82,7 +72,7 @@ export default function LandingPage({ onStart }: Props) {
           <Feature
             icon="📊"
             title="Progress Tracking"
-            desc="Attempts, best time, weak spots — stored locally."
+            desc="Attempts, passes and best times — stored locally."
           />
         </div>
       </section>

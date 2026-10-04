@@ -41,8 +41,8 @@ function obbCorners(ob: { x: number; z: number; hx: number; hz: number; yaw: num
     { x: -ob.hx, z: ob.hz },
   ]
   return local.map((p) => ({
-    x: ob.x + p.x * c - p.z * s,
-    z: ob.z + p.x * s + p.z * c,
+    x: ob.x + p.x * c + p.z * s,
+    z: ob.z - p.x * s + p.z * c,
   }))
 }
 
@@ -79,17 +79,17 @@ function edges(corners: { x: number; z: number }[]): { x: number; z: number }[] 
 }
 
 /** Point-to-curb-segment distance on the lateral (x) axis. */
-function curbDistance(x: number, z: number, curb: { x: number; zMin: number; zMax: number; width: number }): number {
-  // Curb face is at x = curb.x (with `width` extending inward/outward).
-  // The learner car is normally on the road side, so distance is the
-  // lateral gap between the car corner and the curb face.
-  if (z < curb.zMin || z > curb.zMax) {
-    // Not within the curb segment — use nearest endpoint distance.
-    const dStart = Math.hypot(x - curb.x, z - curb.zMin)
-    const dEnd = Math.hypot(x - curb.x, z - curb.zMax)
-    return Math.min(dStart, dEnd)
-  }
-  return Math.abs(x - curb.x)
+function curbDistance(
+  car: { x: number; z: number }[],
+  curb: { x: number; zMin: number; zMax: number; width: number },
+): number {
+  const minCarX = Math.min(...car.map((point) => point.x))
+  const maxCarX = Math.max(...car.map((point) => point.x))
+  const minCarZ = Math.min(...car.map((point) => point.z))
+  const maxCarZ = Math.max(...car.map((point) => point.z))
+  const dx = Math.max(0, curb.x - curb.width / 2 - maxCarX, minCarX - curb.x - curb.width / 2)
+  const dz = Math.max(0, curb.zMin - maxCarZ, minCarZ - curb.zMax)
+  return Math.hypot(dx, dz)
 }
 
 /**
@@ -113,17 +113,23 @@ export function computeCollisions(
 
   for (const ob of obstacles) {
     if (ob.kind === 'curb') {
-      for (const c of carCornersArr) {
-        const d = curbDistance(c.x, c.z, ob)
-        if (d < minCurb) minCurb = d
-      }
-      continue
+      minCurb = Math.min(minCurb, curbDistance(carCornersArr, ob))
     }
-    // parkedCar and wall share OBB collision.
-    const obCorners = obbCorners(ob)
+    const obCorners = ob.kind === 'curb'
+      ? obbCorners({
+          x: ob.x,
+          z: (ob.zMin + ob.zMax) / 2,
+          hx: ob.width / 2,
+          hz: (ob.zMax - ob.zMin) / 2,
+          yaw: 0,
+        })
+      : obbCorners(ob)
     if (obbIntersect(carCornersArr, obCorners)) {
-      // Report contact at obstacle centre for now.
-      contacts.push({ x: ob.x, z: ob.z, obstacleId: ob.id })
+      contacts.push({
+        x: ob.x,
+        z: ob.kind === 'curb' ? (ob.zMin + ob.zMax) / 2 : ob.z,
+        obstacleId: ob.id,
+      })
     }
   }
 

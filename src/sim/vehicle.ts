@@ -10,6 +10,8 @@ export interface VehicleProfile {
   wheelbase: number  // m, front axle to rear axle
   frontTrack: number // m, wheel spacing front
   rearTrack: number  // m, wheel spacing rear
+  wheelRadius: number // m
+  wheelWidth: number  // m
   mass: number       // kg
   maxSpeedKmh: number
   maxReverseKmh: number
@@ -28,6 +30,8 @@ export const TATA_ALTROZ: VehicleProfile = {
   wheelbase: 2.45,
   frontTrack: 1.50,
   rearTrack: 1.50,
+  wheelRadius: 0.30,
+  wheelWidth: 0.22,
   mass: 1045,
   maxSpeedKmh: 140,
   maxReverseKmh: 25,

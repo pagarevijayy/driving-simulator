@@ -11,6 +11,8 @@ import { input, sim, useUI } from '../sim/store'
 import type { DrivingDrill } from '../drills/DrivingDrill'
 import { FreeDriveDrill } from '../drills/FreeDriveDrill'
 import { ParallelParkingDrill } from '../drills/ParallelParkingDrill'
+import { ManeuverDrills } from '../drills/ManeuverDrills'
+import { saveAttempt } from '../drills/attemptHistory'
 
 const UI_UPDATE_INTERVAL = 0.1 // seconds (10 Hz)
 
@@ -18,6 +20,7 @@ const UI_UPDATE_INTERVAL = 0.1 // seconds (10 Hz)
 const DRILLS: Record<string, DrivingDrill> = {
   'free-drive': FreeDriveDrill,
   'parallel-parking': ParallelParkingDrill,
+  ...Object.fromEntries(ManeuverDrills.map((drill) => [drill.id, drill])),
 }
 
 let activeDrill: DrivingDrill = FreeDriveDrill
@@ -25,9 +28,14 @@ let activeDrill: DrivingDrill = FreeDriveDrill
 export function setActiveDrill(id: string): void {
   const drill = DRILLS[id]
   if (drill) {
+    recordUnfinishedAttempt()
     activeDrill = drill
     activeDrill.setup()
   }
+}
+
+export function getActiveDrill(): DrivingDrill {
+  return activeDrill
 }
 
 export function SimulationLoop() {
@@ -45,27 +53,71 @@ export function SimulationLoop() {
   useEffect(() => {
     if (resetCount !== lastReset.current) {
       lastReset.current = resetCount
-      // If the current drill has a custom reset, use it; otherwise use the
-      // default resetSim with the drill's starting config.
-      if (sim.drillId === 'parallel-parking') {
-        ParallelParkingDrill.reset()
-      } else {
-        FreeDriveDrill.reset()
-      }
+      recordUnfinishedAttempt()
+      activeDrill.reset()
     }
   }, [resetCount])
 
   useFrame((_, dt) => {
+    const uiState = useUI.getState()
+    if (uiState.mode === 'exam' && uiState.result) return
     const clampedDt = Math.min(dt, 1 / 20) // avoid huge steps on lag
     const v = sim.vehicle
     const drive: DriveInput = {
-      accelerator: input.accelerator,
-      brake: input.brake,
-      reverse: input.reverse,
-      steer: input.steer,
+      accelerator: Math.max(input.accelerator, input.touch.accelerator),
+      brake: Math.max(input.brake, input.touch.brake, input.touch.reverseOrBrake && input.gear !== 'R' ? 1 : 0),
+      reverse: Math.max(input.reverse, input.touch.reverseOrBrake && input.gear === 'R' ? 1 : 0),
+      steer: input.steer + input.touch.steer,
       gear: input.gear,
     }
-    const next = stepVehicle(v, drive, INDIAN_HATCHBACK, clampedDt)
+    let next = stepVehicle(v, drive, INDIAN_HATCHBACK, clampedDt, sim.roadGrade)
+    next.y = sim.gradeOriginY + (sim.gradeOriginZ - next.z) * sim.roadGrade
+    const previousCollision = computeCollisions(v, INDIAN_HATCHBACK, sim.obstacles)
+    let collision = computeCollisions(next, INDIAN_HATCHBACK, sim.obstacles)
+
+    if (collision.hasContact) {
+      if (!previousCollision.hasContact) sim.collisionCount += 1
+      if (previousCollision.hasContact) {
+        next = { ...v, velocity: 0, brakeApplied: true }
+      } else {
+        let low = 0
+        let high = 1
+        for (let iteration = 0; iteration < 9; iteration += 1) {
+          const amount = (low + high) / 2
+          const candidate = {
+            ...next,
+            x: v.x + (next.x - v.x) * amount,
+            z: v.z + (next.z - v.z) * amount,
+            y: v.y + (next.y - v.y) * amount,
+            heading: v.heading + (next.heading - v.heading) * amount,
+          }
+          if (computeCollisions(candidate, INDIAN_HATCHBACK, sim.obstacles).hasContact) high = amount
+          else low = amount
+        }
+        next = {
+          ...next,
+          x: v.x + (next.x - v.x) * high,
+          z: v.z + (next.z - v.z) * high,
+          y: v.y + (next.y - v.y) * high,
+          heading: v.heading + (next.heading - v.heading) * high,
+          velocity: 0,
+          brakeApplied: true,
+        }
+      }
+      collision = computeCollisions(next, INDIAN_HATCHBACK, sim.obstacles)
+    }
+
+    const direction = next.velocity > 1e-3 ? 1 : next.velocity < -1e-3 ? -1 : 0
+    if (direction !== 0 && direction !== sim.lastMoveDirection) {
+      if (sim.lastMoveDirection !== 0) sim.correctionCount += 1
+      if (direction > 0) sim.forwardMoves += 1
+      else sim.reverseMoves += 1
+      sim.lastMoveDirection = direction
+    }
+    sim.collisionContacts = collision.contacts
+    sim.curbDist = collision.curbDist
+    if (collision.curbDist < sim.minCurbDist) sim.minCurbDist = collision.curbDist
+    sim.hasContacted = collision.hasContact
     Object.assign(sim.vehicle, next)
 
     // Advance the drill.
@@ -85,6 +137,7 @@ export function SimulationLoop() {
       ui.setGear(next.gear)
       ui.setBrake(next.brakeApplied)
       ui.setReverse(next.reverseApplied)
+      ui.setCounters(sim.collisionCount, sim.correctionCount, sim.curbDist, sim.time)
     }
   })
 
@@ -93,3 +146,16 @@ export function SimulationLoop() {
 
 // Expose drill list for the selector.
 export const DRILL_LIST = Object.values(DRILLS)
+
+function recordUnfinishedAttempt(): void {
+  if (sim.drillId === 'free-drive' || sim.time <= 1 || sim.completion !== null) return
+  const result = activeDrill.evaluate(sim.vehicle)
+  saveAttempt({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    drillId: activeDrill.id,
+    drillName: activeDrill.name,
+    mode: useUI.getState().mode,
+    recordedAt: Date.now(),
+    result: { ...result, completed: false, passed: false, message: 'Attempt ended before finishing.' },
+  })
+}
