@@ -169,7 +169,7 @@ try {
 
   await page.keyboard.down('KeyW')
   await page.keyboard.down('KeyD')
-  await new Promise((r) => setTimeout(r, 420))
+  await new Promise((r) => setTimeout(r, 550))
   await page.keyboard.up('KeyD')
   await new Promise((r) => setTimeout(r, 900))
   await page.keyboard.up('KeyW')
@@ -181,6 +181,21 @@ try {
   if (laneChangeContacts !== 0 || laneChangeX <= 0 || laneChangeGear !== 'D') {
     throw new Error(`Painted centerline crossing or steering key changed gear: x=${laneChangeX}, gear=${laneChangeGear}, contacts=${laneChangeContacts}.`)
   }
+  await page.keyboard.press('KeyT')
+  await new Promise((r) => setTimeout(r, 350))
+
+  // Travel several streamed tiles to catch finite world edges or tile seams.
+  await page.keyboard.down('KeyW')
+  await new Promise((r) => setTimeout(r, 20000))
+  await page.keyboard.up('KeyW')
+  await new Promise((r) => setTimeout(r, 250))
+  const longDriveText = await page.evaluate(() => document.body.innerText)
+  const longDriveZ = Number(await page.$eval('[data-testid="simulator-root"]', (element) => element.getAttribute('data-vehicle-z')))
+  const longDriveContacts = Number(longDriveText.match(/CONTACTS\s*(\d+)/i)?.[1] ?? 0)
+  if (longDriveZ > -250 || longDriveContacts !== 0) {
+    throw new Error(`Long drive hit a boundary or obstacle: z=${longDriveZ}, contacts=${longDriveContacts}.`)
+  }
+  await page.screenshot({ path: `${OUT_DIR}/long-drive.png` })
   await page.keyboard.press('KeyT')
   await new Promise((r) => setTimeout(r, 350))
 

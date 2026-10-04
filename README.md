@@ -21,6 +21,7 @@ left-side traffic, metric units, Practice/Exam modes, and keyboard/touch input.
 - [x] R toggles Drive / Reverse when stopped or moving below 1 km/h
 - [x] Steering (A / D or Arrow Left / Right)
 - [x] Braking (Space or S)
+- [x] Recycled Free Drive road/scenery tiles for long-distance driving
 - [x] Chase, car-aligned top-down, and RHD driver cameras
 - [x] Reset (`T` or Reset button) without overlapping Reverse (`R`)
 - [x] TypeScript `tsc --noEmit` clean
@@ -55,6 +56,8 @@ src/
 
 `src/sim/road.ts` is the shared source for road width, lane centers, divider,
 edge lines, curbs, and shoulders; the divider is paint and has no collision mesh.
+Free Drive recycles a bounded ring of 96 m tiles with deterministic trees and
+buildings; parking drills keep their world geometry fixed.
 The simulation loop runs inside `useFrame`, owns vehicle and collision updates,
 and mutates a shared `sim` object. The HUD subscribes to Zustand updates at
 ~10 Hz. Every manoeuvre uses the same vehicle, collision, coaching, measurement,

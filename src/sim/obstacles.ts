@@ -3,7 +3,8 @@
 // Obstacles are metre-based world geometry. Environment-owned objects reuse
 // these bounds for collision without rendering a duplicate primitive.
 
-import { CURB_CENTER_X, CURB_WIDTH, ROAD_LENGTH } from './road'
+import { CURB_CENTER_X, CURB_WIDTH } from './road'
+import { ROAD_TILE_LENGTH, ROAD_TILE_RADIUS, roadsideScenery, tileIdAt } from './roadWorld'
 
 export type Obstacle = (
   | {
@@ -40,46 +41,46 @@ export type Obstacle = (
     }
 ) & { renderedByEnvironment?: boolean }
 
-export const PRACTICE_BOUNDARY_X = 15
-export const PRACTICE_BOUNDARY_LENGTH = ROAD_LENGTH
-export const PRACTICE_GROUND_TREE_POSITIONS = [-1, 1].flatMap((side) =>
-  Array.from({ length: 8 }, (_, index) => ({
-    x: side * 12.4,
-    z: -84 + index * 24,
-  })),
-)
+let freeDriveObstacleTile = Number.NaN
+let freeDriveObstacleCache: Obstacle[] = []
 
-export const FREE_DRIVE_OBSTACLES: Obstacle[] = [
-  ...[-1, 1].map((side) => ({
-    id: `practice-boundary-${side}`,
-    kind: 'wall' as const,
-    x: side * PRACTICE_BOUNDARY_X,
-    z: 0,
-    hx: 0.175,
-    hz: PRACTICE_BOUNDARY_LENGTH / 2,
-    yaw: 0,
-    renderedByEnvironment: true,
-  })),
-  ...PRACTICE_GROUND_TREE_POSITIONS.map((tree, index) => ({
-    id: `practice-tree-${index}`,
-    kind: 'wall' as const,
-    x: tree.x,
-    z: tree.z,
-    hx: 0.24,
-    hz: 0.24,
-    yaw: 0,
-    renderedByEnvironment: true,
-  })),
-  ...[-1, 1].map((side) => ({
-    id: `practice-curb-${side}`,
-    kind: 'curb' as const,
-    x: side * CURB_CENTER_X,
-    zMin: -ROAD_LENGTH / 2,
-    zMax: ROAD_LENGTH / 2,
-    width: CURB_WIDTH,
-    renderedByEnvironment: true,
-  })),
-]
+/** Reuse collision records until the player enters a new streamed tile. */
+export function freeDriveObstaclesAt(z: number): Obstacle[] {
+  const centerTile = tileIdAt(z)
+  if (centerTile === freeDriveObstacleTile) return freeDriveObstacleCache
+  freeDriveObstacleTile = centerTile
+  const centerZ = centerTile * ROAD_TILE_LENGTH
+  const scenery = Array.from(
+    { length: ROAD_TILE_RADIUS * 2 + 1 },
+    (_, index) => ({ tileId: centerTile + index - ROAD_TILE_RADIUS }),
+  )
+  const visibleTrees = scenery.flatMap(({ tileId }) =>
+    roadsideScenery(tileId).trees.map((tree, index) => ({
+      id: `free-drive-tree-${tileId}-${index}`,
+      kind: 'wall' as const,
+      x: tree.x,
+      z: tileId * ROAD_TILE_LENGTH + tree.z,
+      hx: 0.24 * tree.scale,
+      hz: 0.24 * tree.scale,
+      yaw: 0,
+      renderedByEnvironment: true,
+    })),
+  )
+  const curbReach = (ROAD_TILE_RADIUS + 2) * ROAD_TILE_LENGTH
+  freeDriveObstacleCache = [
+    ...visibleTrees,
+    ...[-1, 1].map((side) => ({
+      id: `free-drive-curb-${side}`,
+      kind: 'curb' as const,
+      x: side * CURB_CENTER_X,
+      zMin: centerZ - curbReach,
+      zMax: centerZ + curbReach,
+      width: CURB_WIDTH,
+      renderedByEnvironment: true,
+    })),
+  ]
+  return freeDriveObstacleCache
+}
 
 /** Compute a car's 4 world-space corners given its profile and pose. */
 export function carCorners(

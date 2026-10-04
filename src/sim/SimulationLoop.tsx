@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { stepVehicle, type DriveInput } from '../sim/physics'
 import { computeCollisions } from '../sim/collision'
+import { freeDriveObstaclesAt } from '../sim/obstacles'
 import { INDIAN_HATCHBACK } from '../sim/vehicle'
 import { input, sim, useUI } from '../sim/store'
 import type { DrivingDrill } from '../drills/DrivingDrill'
@@ -63,6 +64,9 @@ export function SimulationLoop() {
     if (uiState.mode === 'exam' && uiState.result) return
     const clampedDt = Math.min(dt, 1 / 20) // avoid huge steps on lag
     const v = sim.vehicle
+    if (sim.drillId === 'free-drive') {
+      sim.obstacles = freeDriveObstaclesAt(v.z)
+    }
     const drive: DriveInput = {
       accelerator: Math.max(input.accelerator, input.touch.accelerator),
       brake: Math.max(input.brake, input.touch.brake),

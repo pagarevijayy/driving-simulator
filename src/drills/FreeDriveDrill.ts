@@ -4,7 +4,7 @@
 import type { DrivingDrill } from './DrivingDrill'
 import { INDIA_CONFIG } from '../sim/config'
 import { resetSim } from '../sim/store'
-import { FREE_DRIVE_OBSTACLES } from '../sim/obstacles'
+import { freeDriveObstaclesAt } from '../sim/obstacles'
 import { LEFT_LANE_CENTER_X } from '../sim/road'
 
 export const FreeDriveDrill: DrivingDrill = {
@@ -22,7 +22,7 @@ export const FreeDriveDrill: DrivingDrill = {
       startPos: { x: LEFT_LANE_CENTER_X, z: 0 },
       heading: 0,
       gear: 'D',
-      obstacles: FREE_DRIVE_OBSTACLES,
+      obstacles: freeDriveObstaclesAt(0),
       drillId: 'free-drive',
     })
   },
@@ -31,7 +31,7 @@ export const FreeDriveDrill: DrivingDrill = {
       startPos: { x: LEFT_LANE_CENTER_X, z: 0 },
       heading: 0,
       gear: 'D',
-      obstacles: FREE_DRIVE_OBSTACLES,
+      obstacles: freeDriveObstaclesAt(0),
       drillId: 'free-drive',
     })
   },
