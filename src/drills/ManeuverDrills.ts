@@ -45,14 +45,16 @@ const scenarios: Scenario[] = [
   {
     id: 'forward-bay-parking', name: 'Forward Bay Parking', icon: '↘', difficulty: 'easy',
     description: 'Approach a 90-degree bay, turn in at low speed, and finish straight within the markings.',
-    start: { x: -3.4, z: 6, heading: 0, gear: 'D' },
+    // Keep the complete 1.74 m body inside the 7 m road before the turn.
+    // The previous x=-3.4 spawn put the left side of the car beyond the curb.
+    start: { x: -2.2, z: 6, heading: 0, gear: 'D' },
     target: { x: 0, z: -1, width: 3, length: 5.5, yaw: 0, kind: 'parking' },
     obstacles: [
       { id: 'forward-bay-left', kind: 'wall', x: -1.65, z: -1, hx: 0.08, hz: 2.85, yaw: 0 },
       { id: 'forward-bay-right', kind: 'wall', x: 1.65, z: -1, hx: 0.08, hz: 2.85, yaw: 0 },
     ],
     references: [
-      { x: -3.4, z: 3, label: 'Approach point', instruction: 'Approach slowly and begin the turn before the bay mouth.' },
+      { x: -2.2, z: 3, label: 'Approach point', instruction: 'Approach slowly and begin the turn before the bay mouth.' },
       { x: -1.5, z: 0, label: 'Front corner', instruction: 'Keep the front corner clear of the far line.' },
       { x: 0, z: -1, label: 'Straighten point', instruction: 'Straighten the front wheels before the rear crosses the line.' },
     ],
@@ -61,11 +63,12 @@ const scenarios: Scenario[] = [
   {
     id: 'angled-parking', name: 'Angled Parking', icon: '◩', difficulty: 'easy',
     description: 'Enter a diagonal bay smoothly and finish centred, stopped, and aligned with the bay.',
-    start: { x: -4, z: 4, heading: 0, gear: 'D' },
+    // A centred left-lane setup leaves road-edge clearance for the full body.
+    start: { x: -2.2, z: 4, heading: 0, gear: 'D' },
     target: { x: 0.4, z: -1, width: 3, length: 5.5, yaw: -Math.PI / 6, kind: 'parking' },
     obstacles: [],
     references: [
-      { x: -3.5, z: 2, label: 'Entry point', instruction: 'Start the turn when the near bay line reaches your front axle.' },
+      { x: -2.2, z: 2, label: 'Entry point', instruction: 'Start the turn when the near bay line reaches your front axle.' },
       { x: -0.7, z: 0, label: 'Bay centreline', instruction: 'Follow the bay angle, then unwind the steering.' },
     ],
     control: { x: -2.8, z: -1 },
@@ -73,19 +76,29 @@ const scenarios: Scenario[] = [
   {
     id: 'reverse-s', name: 'Reverse S', icon: 'S', difficulty: 'hard',
     description: 'Reverse through a narrow S-shaped lane without touching either boundary.',
-    start: { x: -2.1, z: 7, heading: 0, gear: 'R' },
-    target: { x: 1.5, z: -7, width: 2.5, length: 5, yaw: 0, kind: 'finish' },
+    // Reverse travels toward +Z at heading 0, so the finish is placed ahead
+    // of the start. Both poses stay inside the fixed road cross-section.
+    start: { x: -1.35, z: -8, heading: 0, gear: 'R' },
+    target: { x: 1.15, z: 8, width: 2.5, length: 5, yaw: 0, kind: 'finish' },
     obstacles: [
-      { id: 's-wall-a', kind: 'wall', x: -3.1, z: 1, hx: 0.1, hz: 5.5, yaw: 0.15 },
-      { id: 's-wall-b', kind: 'wall', x: 0.1, z: 0.4, hx: 0.1, hz: 5.5, yaw: 0.15 },
-      { id: 's-wall-c', kind: 'wall', x: 3, z: -4.5, hx: 0.1, hz: 4.7, yaw: -0.15 },
+      // Four overlapping offset sections on each side form a continuous S corridor.
+      // The walls remain within the ±3.5 m asphalt, leaving ~3 m between
+      // faces for the 1.74 m hatchback and steering corrections.
+      { id: 's-left-a', kind: 'wall', x: -3.05, z: -6, hx: 0.1, hz: 2.1, yaw: 0 },
+      { id: 's-left-b', kind: 'wall', x: -0.55, z: -2, hx: 0.1, hz: 2.1, yaw: 0 },
+      { id: 's-left-c', kind: 'wall', x: -3.05, z: 2, hx: 0.1, hz: 2.1, yaw: 0 },
+      { id: 's-left-d', kind: 'wall', x: -0.55, z: 6, hx: 0.1, hz: 2.1, yaw: 0 },
+      { id: 's-right-a', kind: 'wall', x: 0.35, z: -6, hx: 0.1, hz: 2.1, yaw: 0 },
+      { id: 's-right-b', kind: 'wall', x: 2.85, z: -2, hx: 0.1, hz: 2.1, yaw: 0 },
+      { id: 's-right-c', kind: 'wall', x: 0.35, z: 2, hx: 0.1, hz: 2.1, yaw: 0 },
+      { id: 's-right-d', kind: 'wall', x: 2.85, z: 6, hx: 0.1, hz: 2.1, yaw: 0 },
     ],
     references: [
-      { x: -2.1, z: 3, label: 'First turn', instruction: 'Use small steering inputs and watch the rear axle clear the first wall.' },
-      { x: -0.5, z: -1, label: 'Change of arc', instruction: 'Unwind, then steer the opposite way as the rear passes the midpoint.' },
-      { x: 1.4, z: -5, label: 'Exit line', instruction: 'Straighten before the front enters the exit corridor.' },
+      { x: -1.35, z: -3, label: 'First turn', instruction: 'Use small steering inputs and watch the rear axle clear the first wall.' },
+      { x: 0.9, z: 0, label: 'Change of arc', instruction: 'Unwind, then steer the opposite way as the rear passes the midpoint.' },
+      { x: 1.15, z: 5, label: 'Exit line', instruction: 'Straighten before the front enters the exit corridor.' },
     ],
-    control: { x: -0.2, z: 0 },
+    control: { x: 0.9, z: 0 },
   },
   {
     id: 'three-point-turn', name: 'Three-Point Turn', icon: '⤺', difficulty: 'medium',

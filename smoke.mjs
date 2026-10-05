@@ -107,6 +107,28 @@ try {
   await new Promise((r) => setTimeout(r, 300))
   console.log('Onboarding dismissed.')
 
+  // Every fixed drill must reset to a stationary pose fully inside the road.
+  // This catches regressions where a scenario is authored in a different
+  // coordinate convention or starts with its body beyond a curb.
+  const fixedDrills = [
+    'parallel-parking', 'reverse-bay-parking', 'forward-bay-parking',
+    'angled-parking', 'reverse-s', 'three-point-turn', 'u-turn',
+    'hill-start', 'pull-over-reverse',
+  ]
+  for (const drillId of fixedDrills) {
+    await selectDrill(page, drillId)
+    await new Promise((r) => setTimeout(r, 350))
+    const start = await page.$eval('[data-testid="simulator-root"]', (element) => ({
+      x: Number(element.getAttribute('data-vehicle-x')),
+      z: Number(element.getAttribute('data-vehicle-z')),
+      speed: Number(element.getAttribute('data-vehicle-speed')),
+    }))
+    if (!Number.isFinite(start.x) || !Number.isFinite(start.z) || Math.abs(start.x) > 2.6 || Math.abs(start.speed) > 0.01) {
+      throw new Error(`Invalid ${drillId} spawn pose: ${JSON.stringify(start)}.`)
+    }
+  }
+  console.log('All fixed drill spawn poses are inside the road and stationary.')
+
   // Switch to Parallel Parking drill.
   await selectDrill(page, 'parallel-parking')
   await new Promise((r) => setTimeout(r, 500))
