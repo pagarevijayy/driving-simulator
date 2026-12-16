@@ -31,6 +31,11 @@ export function OnboardingOverlay() {
           Use all three live mirrors (your car&apos;s side flank is in the inner quarter of each mirror), the 360° top minimap, and the Reverse Camera.
         </p>
 
+        <div className="mb-4 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-xs text-amber-100/90">
+          <span className="font-bold text-amber-300">Reading the guides: </span>
+          Follow the <b className="text-white">white dashed line</b> in <b>D</b> and <b className="text-sky-300">blue-white line</b> in <b>R</b> (arrows show direction). The <b className="text-yellow-300">yellow pin &amp; ground bar</b> mark where to align or what to spot in your mirror.
+        </div>
+
         <ol className="mb-5 space-y-2.5 text-sm text-white/90">
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">1</span>

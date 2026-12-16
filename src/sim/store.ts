@@ -66,7 +66,7 @@ export const sim = {
   startedAt: 0,
   isTestMode: false,
   completion: null as DrivingResult | null,
-  targetTrajectory: [] as { x: number; z: number }[],
+  targetTrajectory: [] as TrajectoryStepPoint[],
   targetArea: null as TargetArea | null,
   referencePoints: [] as ReferencePoint[],
   /** Monotonic index into the current drill's step list (0-based). */
@@ -125,6 +125,12 @@ export interface TargetArea {
   kind: 'parking' | 'finish' | 'pull-over'
 }
 
+export interface TrajectoryStepPoint {
+  x: number
+  z: number
+  gear?: 'D' | 'R'
+}
+
 export interface ReferencePoint {
   x: number
   z: number
@@ -132,6 +138,12 @@ export interface ReferencePoint {
   trigger?: (state: VehicleState) => boolean
   instruction?: string
   pin?: boolean
+  /** Beginner clarity metadata for how to use this yellow pin. */
+  kind?: 'stop' | 'mirror' | 'follow'
+  /** Plain-English alignment cue shown in the coaching banner. */
+  cue?: string
+  /** Optional ground alignment bar across the lane/aisle at the stop point. */
+  alignmentBar?: { x: number; z: number; yaw?: number; width?: number }
 }
 
 function loadSavedAids(): AidsConfig {
@@ -412,7 +424,7 @@ export function resetSim(
     drillId?: string
     isTestMode?: boolean
     targetArea?: TargetArea | null
-    targetTrajectory?: { x: number; z: number }[]
+    targetTrajectory?: TrajectoryStepPoint[]
     referencePoints?: ReferencePoint[]
     roadGrade?: number
     gradeOrigin?: { z: number; y: number }

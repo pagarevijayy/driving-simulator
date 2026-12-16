@@ -605,6 +605,8 @@ function CoachingBanner({ topY }: { topY: number }) {
   const [instruction, setInstruction] = useState<CoachingInstruction | null>(null)
   const mode = useUI((s) => s.mode)
   const coachCalls = useUI((s) => s.aids.coachCalls)
+  const guideLines = useUI((s) => s.aids.guideLines)
+  const stepIndex = useUI((s) => s.stepIndex)
   const revision = useUI((s) => s.sceneRevision)
 
   useEffect(() => {
@@ -616,6 +618,8 @@ function CoachingBanner({ topY }: { topY: number }) {
 
   if (mode === 'exam' || !coachCalls || !instruction) return null
   const isWarning = Boolean(instruction.warning)
+  const activePin = sim.referencePoints[Math.min(stepIndex, Math.max(0, sim.referencePoints.length - 1))]
+  const pinCue = !isWarning && guideLines && activePin && activePin.pin !== false ? activePin.cue : undefined
 
   return (
     <div
@@ -630,6 +634,12 @@ function CoachingBanner({ topY }: { topY: number }) {
         }`}
       >
         <div className="text-xs font-bold leading-snug sm:text-sm">{instruction.what}</div>
+        {pinCue && (
+          <div className="mx-auto mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300 sm:text-[11px]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-yellow-400" />
+            <span className="truncate sm:whitespace-normal">{pinCue}</span>
+          </div>
+        )}
         {instruction.why && (
           <div className={`mt-0.5 text-[11px] font-medium ${isWarning ? 'text-rose-100' : 'text-slate-800/80'}`}>
             {instruction.why}

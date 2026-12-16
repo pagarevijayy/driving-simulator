@@ -90,7 +90,7 @@ export default function LandingPage({ onStart }: Props) {
               </div>
               <div className="mt-3 rounded-xl border border-amber-400/35 bg-amber-400/10 px-3 py-2.5 text-xs text-amber-100">
                 <span className="font-bold text-amber-300">Step 1 · </span>
-                Stop level with the front car&apos;s door gap (yellow pin), then steer Full lock toward the curb.
+                Align your shoulder/B-pillar with the yellow pin &amp; stop bar, then steer Full lock toward the curb.
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-xl border border-sky-400/30 bg-sky-400/10 p-3">

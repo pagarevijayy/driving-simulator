@@ -9,6 +9,7 @@ import { getActiveVehicleProfile } from '../sim/vehicle'
 import { playStepAdvanceSound } from '../sim/audio'
 import { scoreTargetArea } from './ManeuverDrills'
 import { CURB_CENTER_X, CURB_WIDTH, ROAD_LENGTH } from '../sim/road'
+import { computeDrillGuidancePath } from './guidancePath'
 
 const PARKED_CAR_LENGTH = 4.25
 const PARKED_CAR_WIDTH = 1.76
@@ -28,13 +29,13 @@ function computeLayout() {
   const curbInnerX = curbSign * (CURB_CENTER_X - CURB_WIDTH / 2)
   const bayCenterX = curbInnerX - curbSign * (bayWidth / 2)
   const parkedCarX = curbInnerX - curbSign * (PARKED_CAR_WIDTH / 2 + 0.16)
-  const laneStartX = -curbSign * 1.15
+  const laneStartX = -curbSign * 0.95
   const startZ = SPACE_CENTER_Z + bayLength / 2 + 3.8
 
   const rearCarZ = SPACE_CENTER_Z + bayLength / 2 + PARKED_CAR_LENGTH / 2
   const frontCarZ = SPACE_CENTER_Z - bayLength / 2 - PARKED_CAR_LENGTH / 2
-  // Front car's B-pillar / door gap is near frontCarZ
-  const alignStopZ = frontCarZ + 0.35
+  // Matches the exact pull-up stop point for the active vehicle's wheelbase.
+  const alignStopZ = frontCarZ - (profile.id === 'hatchback' ? 0.6 : 0.45)
 
   return {
     curbSign,
@@ -56,40 +57,14 @@ function computeLayout() {
 
 function makeSteps(layout: ReturnType<typeof computeLayout>): string[] {
   return [
-    `Shift to D and pull forward slowly. Stop when level with the front car's door gap (yellow pin).`,
-    `Stop completely, shift to R, and steer Full ${layout.turnDirectionWord} toward the curb.`,
-    `Reverse slowly. Watch your ${layout.roadMirrorWord} mirror until the far bay corner comes into view (~45°).`,
+    `Shift to D and follow the white path forward. Stop when your ${layout.curbMirrorWord} shoulder / B-pillar aligns with the yellow pin & stop bar.`,
+    `Hold Brake, shift to R, and steer Full ${layout.turnDirectionWord} toward the curb.`,
+    `Reverse slowly. Watch your ${layout.roadMirrorWord} mirror until the yellow corner pin comes into view (~35–45°).`,
     `Stop, Center the wheel, and reverse straight until your ${layout.roadMirrorWord} rear wheel nears the outer bay line.`,
     `Stop, steer Full ${layout.oppositeWord}, and reverse slowly to swing the front into the space.`,
     `Reverse until parallel with the curb, then Center the wheel and settle inside the bay.`,
     `Stop completely and shift to P (or click Finish / press Enter) to check your park.`,
   ]
-}
-
-function makeTrajectory(layout: ReturnType<typeof computeLayout>) {
-  const pts: { x: number; z: number }[] = []
-  // Forward pull-up leg
-  for (let i = 0; i <= 8; i += 1) {
-    const t = i / 8
-    pts.push({
-      x: layout.laneStartX,
-      z: layout.startZ + (layout.alignStopZ - layout.startZ) * t,
-    })
-  }
-  // Smooth S-curve reverse arc into the bay center
-  const p0 = { x: layout.laneStartX, z: layout.alignStopZ }
-  const p1 = { x: layout.laneStartX + (layout.bayCenterX - layout.laneStartX) * 0.25, z: SPACE_CENTER_Z - 0.8 }
-  const p2 = { x: layout.bayCenterX - layout.curbSign * 0.2, z: SPACE_CENTER_Z + 1.2 }
-  const p3 = { x: layout.bayCenterX, z: SPACE_CENTER_Z }
-  for (let i = 1; i <= 24; i += 1) {
-    const t = i / 24
-    const u = 1 - t
-    pts.push({
-      x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
-      z: u * u * u * p0.z + 3 * u * u * t * p1.z + 3 * u * t * t * p2.z + t * t * t * p3.z,
-    })
-  }
-  return pts
 }
 
 function makeObstacles(layout: ReturnType<typeof computeLayout>): Obstacle[] {
@@ -132,7 +107,21 @@ function makeObstacles(layout: ReturnType<typeof computeLayout>): Obstacle[] {
 }
 
 function setupParallel() {
+  const ui = useUI.getState()
+  const profile = getActiveVehicleProfile()
   const layout = computeLayout()
+  const obstacles = makeObstacles(layout)
+  const guidance = computeDrillGuidancePath({
+    drillId: 'parallel-parking',
+    startPos: { x: layout.laneStartX, z: layout.startZ },
+    heading: 0,
+    obstacles,
+    trafficSide: ui.trafficSide,
+    difficulty: ui.difficulty,
+    profile,
+  })
+  const stopPoint = guidance.phaseEnd[0] ?? { x: layout.laneStartX, z: layout.alignStopZ }
+
   const targetArea = {
     x: layout.bayCenterX,
     z: SPACE_CENTER_Z,
@@ -145,12 +134,15 @@ function setupParallel() {
   const references = [
     {
       x: layout.parkedCarX - layout.curbSign * (PARKED_CAR_WIDTH / 2 + 0.35),
-      z: layout.alignStopZ,
-      label: 'Front car door gap',
+      z: stopPoint.z,
+      label: 'Pull-up stop line',
+      kind: 'stop' as const,
+      cue: `Align your ${layout.curbMirrorWord} shoulder / B-pillar beside this yellow pin & ground bar`,
+      alignmentBar: { x: stopPoint.x, z: stopPoint.z, yaw: 0, width: 2.3 },
     },
     {
       x: layout.bayCenterX,
-      z: layout.alignStopZ + 0.5,
+      z: stopPoint.z,
       label: 'Shift to R & Full lock',
       pin: false,
     },
@@ -158,6 +150,8 @@ function setupParallel() {
       x: layout.bayCenterX - layout.curbSign * (layout.bayWidth / 2),
       z: SPACE_CENTER_Z + layout.bayLength / 2,
       label: 'Far outer bay corner',
+      kind: 'mirror' as const,
+      cue: `Mirror cue: Reverse until this yellow corner pin appears in your ${layout.roadMirrorWord} mirror`,
     },
     {
       x: layout.bayCenterX - layout.curbSign * (layout.bayWidth / 2),
@@ -190,10 +184,10 @@ function setupParallel() {
     heading: 0,
     gear: 'P',
     brakeLatched: false,
-    obstacles: makeObstacles(layout),
+    obstacles,
     drillId: 'parallel-parking',
     targetArea,
-    targetTrajectory: makeTrajectory(layout),
+    targetTrajectory: guidance.trajectory,
     referencePoints: references,
   })
 }

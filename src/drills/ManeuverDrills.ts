@@ -4,16 +4,19 @@
 
 import type { DrivingDrill, DrivingResult, DrillMetrics } from './DrivingDrill'
 import { carCorners, type Obstacle } from '../sim/obstacles'
-import { resetSim, sim, useUI, type ReferencePoint, type TargetArea } from '../sim/store'
-import { getActiveVehicleProfile, type Gear, type VehicleState } from '../sim/vehicle'
+import { resetSim, sim, useUI, type ReferencePoint, type TargetArea, type TrajectoryStepPoint } from '../sim/store'
+import { getActiveVehicleProfile, type Gear, type VehicleProfile, type VehicleState } from '../sim/vehicle'
 import { playStepAdvanceSound } from '../sim/audio'
 import { CURB_CENTER_X, CURB_WIDTH, ROAD_LENGTH } from '../sim/road'
+import { computeDrillGuidancePath } from './guidancePath'
 
 interface ScenarioContext {
   sideSign: number // -1 = left (India/RHD), +1 = right (LHD)
   carLen: number
   carWid: number
   diff: 'NORMAL' | 'HARD' | 'HELL'
+  profile: VehicleProfile
+  turnRadius: number
 }
 
 interface ScenarioConfig {
@@ -28,7 +31,7 @@ interface ScenarioConfig {
   obstacles: Obstacle[]
   steps: string[]
   references: Omit<ReferencePoint, 'trigger'>[]
-  trajectory?: { x: number; z: number }[]
+  trajectory?: TrajectoryStepPoint[]
   roadGrade?: number
   gradeOrigin?: { z: number; y: number }
   evaluateStep?: (state: VehicleState, currentStep: number) => { nextStep: number; warning?: string | null }
@@ -37,11 +40,14 @@ interface ScenarioConfig {
 function getContext(): ScenarioContext {
   const ui = useUI.getState()
   const profile = getActiveVehicleProfile()
+  const maxSteerRad = (profile.maxSteeringAngleDeg * Math.PI) / 180
   return {
     sideSign: ui.trafficSide === 'LEFT' ? -1 : 1,
     carLen: profile.length,
     carWid: profile.width,
     diff: ui.difficulty,
+    profile,
+    turnRadius: profile.wheelbase / Math.tan(maxSteerRad),
   }
 }
 
@@ -52,7 +58,7 @@ const curbObstacles: Obstacle[] = [
 
 function buildScenario(id: string): ScenarioConfig {
   const ctx = getContext()
-  const { sideSign, carLen, carWid, diff } = ctx
+  const { sideSign, carLen, carWid, diff, profile, turnRadius } = ctx
   const bayWidthPad = diff === 'HELL' ? 0.42 : diff === 'HARD' ? 0.62 : 0.92
   const bayLengthPad = diff === 'HELL' ? 0.65 : diff === 'HARD' ? 0.95 : 1.35
   const dirWord = sideSign < 0 ? 'Left' : 'Right'
@@ -66,7 +72,8 @@ function buildScenario(id: string): ScenarioConfig {
     const bayYaw = sideSign * (Math.PI / 2) // vehicle backs in facing the aisle (-sideSign * X)
     const startX = -sideSign * 2.25
     const startZ = 7.2
-    const pullPastZ = -2.35
+    const swingX = -sideSign * Math.max(2.35, turnRadius - 0.1)
+    const pullPastZ = -turnRadius
     const bayCenter = { x: bayX, z: 0 }
 
     return {
@@ -84,26 +91,36 @@ function buildScenario(id: string): ScenarioConfig {
         { id: 'rbay-back-wall', kind: 'wall', x: sideSign * 5.2, z: 0, hx: 0.15, hz: 14, yaw: 0 },
       ],
       steps: [
-        `Shift to D and drive slowly down the aisle. Stop when your shoulder lines up with the far bay line (yellow pin).`,
+        `Shift to D and follow the white path past the bay. Stop when your car center reaches the yellow pin & stop bar.`,
         `Stop completely, shift to R, and steer Full ${dirWord} into the bay.`,
-        `Reverse slowly while checking both side mirrors to keep clear of the parked cars on either side.`,
+        `Reverse slowly toward the yellow bay pin while checking both side mirrors to keep clear of both parked cars.`,
         `As the car straightens inside the bay, Center the wheel and use the Reverse Camera to align depth.`,
         `Stop fully inside the bay lines and shift to P (or click Finish).`,
       ],
       references: [
-        { x: startX, z: pullPastZ, label: 'Pull-up alignment' },
-        { x: bayCenter.x, z: 0, label: 'Bay center', pin: false },
-        { x: bayCenter.x, z: 0, label: 'Straighten', pin: false },
+        {
+          x: swingX,
+          z: pullPastZ,
+          label: 'Pull-past stop line',
+          kind: 'stop',
+          cue: 'Stop when your car center / shoulder reaches this yellow pin & ground bar',
+          alignmentBar: { x: swingX, z: pullPastZ, yaw: 0, width: 2.4 },
+        },
+        { x: bayCenter.x, z: 0, label: 'Shift to R & Full lock', pin: false },
+        {
+          x: bayCenter.x,
+          z: 0,
+          label: 'Bay center',
+          kind: 'follow',
+          cue: 'Guide your rear smoothly between the cars toward this yellow bay-center pin',
+        },
         { x: bayCenter.x, z: 0, label: 'Depth check', pin: false },
         { x: bayCenter.x, z: 0, label: 'Park', pin: false },
       ],
       trajectory: [
-        { x: startX, z: startZ },
-        { x: startX, z: 2.5 },
-        { x: startX, z: pullPastZ },
-        { x: startX + sideSign * 1.4, z: -1.4 },
-        { x: bayX - sideSign * 0.6, z: -0.3 },
-        { x: bayX, z: 0 },
+        { x: startX, z: startZ, gear: 'D' },
+        { x: swingX, z: pullPastZ, gear: 'D' },
+        { x: bayX, z: 0, gear: 'R' },
       ],
       evaluateStep(state, step) {
         const stopped = Math.abs(state.velocity) < 0.1
@@ -124,7 +141,8 @@ function buildScenario(id: string): ScenarioConfig {
     const bayYaw = -sideSign * (Math.PI / 2) // nose-in facing curb
     const startX = -sideSign * 2.45
     const startZ = 7.4
-    const turnInZ = 2.6
+    const swingX = -sideSign * Math.max(2.9, turnRadius - 0.05)
+    const turnInZ = turnRadius + (profile.id === 'hatchback' ? 0.52 : 0.9)
 
     return {
       id: 'forward-bay-parking',
@@ -141,26 +159,38 @@ function buildScenario(id: string): ScenarioConfig {
         { id: 'fbay-back-wall', kind: 'wall', x: sideSign * 5.2, z: 0, hx: 0.15, hz: 14, yaw: 0 },
       ],
       steps: [
-        `Shift to D and keep wide on the opposite side of the aisle until your mirror reaches the near bay edge (yellow pin).`,
-        `Steer Full ${dirWord} smoothly into the open bay between the two cars.`,
+        `Shift to D and swing wide along the white path until your car center reaches the yellow turn-in pin & bar.`,
+        `Steer Full ${dirWord} smoothly toward the yellow bay-center pin between the two cars.`,
         `Watch your ${mirrorWord} mirror so your rear side clears the near car, then Center the wheel as you straighten.`,
         `Creep forward until fully inside the bay, stop cleanly, and shift to P.`,
       ],
       references: [
-        { x: startX, z: turnInZ, label: 'Turn-in point' },
-        { x: bayX - sideSign * 1.2, z: 0.4, label: 'Bay mouth', pin: false },
+        {
+          x: startX,
+          z: turnInZ,
+          label: 'Turn-in point',
+          kind: 'stop',
+          cue: `Begin Full ${dirWord} turn when your car center / shoulder reaches this yellow pin & bar`,
+          alignmentBar: { x: startX, z: turnInZ, yaw: 0, width: 2.4 },
+        },
+        {
+          x: bayX,
+          z: 0,
+          label: 'Bay center',
+          kind: 'follow',
+          cue: 'Aim your hood smoothly toward this yellow bay-center pin',
+        },
         { x: bayX, z: 0, label: 'Center inside bay', pin: false },
         { x: bayX, z: 0, label: 'Park', pin: false },
       ],
       trajectory: [
-        { x: startX, z: startZ },
-        { x: startX, z: turnInZ },
-        { x: startX + sideSign * 1.5, z: 0.9 },
-        { x: bayX, z: 0 },
+        { x: startX, z: startZ, gear: 'D' },
+        { x: swingX, z: turnInZ, gear: 'D' },
+        { x: bayX, z: 0, gear: 'D' },
       ],
       evaluateStep(state, step) {
-        if (step === 0 && state.z <= turnInZ + 0.7) return { nextStep: 1 }
-        if (step === 1 && (-sideSign * state.steeringAngle) > 0.3 && state.z <= 2.2) return { nextStep: 2 }
+        if (step === 0 && state.z <= turnInZ + 0.6) return { nextStep: 1 }
+        if (step === 1 && (-sideSign * state.steeringAngle) > 0.3 && state.z <= turnInZ) return { nextStep: 2 }
         if (step === 2 && Math.abs(angleDifference(state.heading, bayYaw)) < 0.25) return { nextStep: 3 }
         return { nextStep: step }
       },
@@ -174,7 +204,7 @@ function buildScenario(id: string): ScenarioConfig {
     const bayX = sideSign * 2.15
     const startX = -sideSign * 2.15
     const startZ = 7.0
-    const turnInZ = 3.2
+    const turnInZ = 4.3 + turnRadius * 0.414
 
     return {
       id: 'angled-parking',
@@ -191,25 +221,37 @@ function buildScenario(id: string): ScenarioConfig {
         { id: 'ang-wall', kind: 'wall', x: sideSign * 5.2, z: 0, hx: 0.15, hz: 14, yaw: 0 },
       ],
       steps: [
-        `Shift to D and approach slowly along the aisle until you reach the yellow entry pin.`,
-        `Steer ${dirWord} (~1 turn) to align with the 45° bay markings.`,
+        `Shift to D and drive along the white path until your car center reaches the yellow 45° turn-in pin.`,
+        `Steer Full ${dirWord} toward the yellow bay pin to align with the 45° bay markings.`,
         `Unwind to Center once aligned between the lines and glide fully into the space.`,
         `Stop cleanly before the curb/wall and shift to P.`,
       ],
       references: [
-        { x: startX, z: turnInZ, label: '45° entry point' },
-        { x: bayX - sideSign * 0.8, z: 0.8, label: 'Bay centerline', pin: false },
+        {
+          x: startX,
+          z: turnInZ,
+          label: '45° turn-in point',
+          kind: 'stop',
+          cue: `Start steering ${dirWord} when your car center / shoulder reaches this yellow pin & bar`,
+          alignmentBar: { x: startX, z: turnInZ, yaw: 0, width: 2.3 },
+        },
+        {
+          x: bayX,
+          z: 0,
+          label: 'Bay center',
+          kind: 'follow',
+          cue: 'Aim your hood between the 45° bay lines toward this yellow pin',
+        },
         { x: bayX, z: 0, label: 'Straighten', pin: false },
         { x: bayX, z: 0, label: 'Park', pin: false },
       ],
       trajectory: [
-        { x: startX, z: startZ },
-        { x: startX, z: turnInZ },
-        { x: 0, z: 1.4 },
-        { x: bayX, z: 0 },
+        { x: startX, z: startZ, gear: 'D' },
+        { x: startX, z: turnInZ, gear: 'D' },
+        { x: bayX, z: 0, gear: 'D' },
       ],
       evaluateStep(state, step) {
-        if (step === 0 && state.z <= turnInZ + 0.8) return { nextStep: 1 }
+        if (step === 0 && state.z <= turnInZ + 0.6) return { nextStep: 1 }
         if (step === 1 && Math.abs(angleDifference(state.heading, bayYaw)) < 0.28) return { nextStep: 2 }
         if (step === 2 && Math.hypot(state.x - bayX, state.z) < 1.1) return { nextStep: 3 }
         return { nextStep: step }
@@ -253,15 +295,34 @@ function buildScenario(id: string): ScenarioConfig {
       ],
       references: [
         { x: parkedX, z: 0.45, label: 'Reverse clearance', pin: false },
-        { x: parkedX - sideSign * 0.4, z: -1.4, label: 'Swing out', pin: false },
-        { x: exitTargetX, z: -4.0, label: 'Clear front car' },
-        { x: exitTargetX, z: exitTargetZ, label: 'Lane finish', pin: false },
+        {
+          x: exitTargetX,
+          z: -3.5,
+          label: 'Lane merge point',
+          kind: 'follow',
+          cue: 'Steer toward this yellow lane pin once your front corner clears the parked car',
+        },
+        {
+          x: exitTargetX,
+          z: -3.5,
+          label: 'Clear front car',
+          kind: 'follow',
+          cue: 'Guide your car center onto this yellow lane pin as you clear the parked car',
+        },
+        {
+          x: exitTargetX,
+          z: exitTargetZ,
+          label: 'Lane finish',
+          kind: 'stop',
+          cue: 'Stop with your car center on the yellow finish pin',
+          alignmentBar: { x: exitTargetX, z: exitTargetZ, yaw: 0, width: 2.2 },
+        },
       ],
       trajectory: [
-        { x: parkedX, z: 0 },
-        { x: parkedX, z: 0.45 },
-        { x: parkedX - sideSign * 1.1, z: -2.2 },
-        { x: exitTargetX, z: exitTargetZ },
+        { x: parkedX, z: 0, gear: 'R' },
+        { x: parkedX, z: 0.45, gear: 'R' },
+        { x: parkedX - sideSign * 1.1, z: -2.2, gear: 'D' },
+        { x: exitTargetX, z: exitTargetZ, gear: 'D' },
       ],
       evaluateStep(state, step) {
         if (step === 0 && state.z >= 0.28) return { nextStep: 1 }
@@ -323,20 +384,45 @@ function buildScenario(id: string): ScenarioConfig {
       target: { x: 1.15, z: 8, width: 2.6, length: 5.2, yaw: 0, kind: 'finish' },
       obstacles: sWalls,
       steps: [
-        `Shift to R and reverse slowly; keep your rear corners centered between the first two walls.`,
-        `Steer gently Right around the first bend while watching the yellow pin in your mirror.`,
-        `Unwind at the midpoint, then steer Left into the second curve.`,
-        `Straighten into the exit box, stop, and shift to P.`,
+        `Shift to R and reverse slowly; keep your car center along the path between the first two walls.`,
+        `Steer gently Right around the first bend, guiding your car center over the yellow pin.`,
+        `Unwind at the midpoint yellow pin, then steer Left into the second curve.`,
+        `Straighten into the exit box, stop on the yellow finish pin, and shift to P.`,
       ],
       references: [
-        { x: sCurveX(-4.0), z: -4.0, label: 'First bend' },
-        { x: sCurveX(0), z: 0, label: 'Midpoint transition' },
-        { x: sCurveX(4.5), z: 4.5, label: 'Exit alignment' },
-        { x: 1.15, z: 8.0, label: 'Finish box', pin: false },
+        {
+          x: sCurveX(-4.0),
+          z: -4.0,
+          label: 'First bend',
+          kind: 'follow',
+          cue: 'Guide the center of your car over this yellow pin along the S-curve',
+        },
+        {
+          x: sCurveX(0),
+          z: 0,
+          label: 'Midpoint transition',
+          kind: 'follow',
+          cue: 'Straighten the wheel briefly as your car center crosses this yellow midpoint pin',
+        },
+        {
+          x: sCurveX(4.5),
+          z: 4.5,
+          label: 'Exit alignment',
+          kind: 'follow',
+          cue: 'Steer Left to align your car center over this yellow exit pin',
+        },
+        {
+          x: 1.15,
+          z: 8.0,
+          label: 'Finish box',
+          kind: 'stop',
+          cue: 'Stop inside the exit box with your car center on this yellow pin',
+          alignmentBar: { x: 1.15, z: 8.0, yaw: 0, width: 2.2 },
+        },
       ],
       trajectory: Array.from({ length: 17 }, (_, i) => {
         const z = -8 + i
-        return { x: sCurveX(z), z }
+        return { x: sCurveX(z), z, gear: 'R' as const }
       }),
       evaluateStep(state, step) {
         if (step === 0 && state.z >= -4.8) return { nextStep: 1 }
@@ -370,15 +456,34 @@ function buildScenario(id: string): ScenarioConfig {
         `Stop, shift to D, steer Right to straighten into the return lane, and finish inside the box.`,
       ],
       references: [
-        { x: 2.4, z: -0.5, label: 'Forward lock point' },
-        { x: -2.0, z: 0.5, label: 'Reverse lock point' },
-        { x: 1.2, z: -1.0, label: 'Finish heading', pin: false },
+        {
+          x: 2.4,
+          z: -0.5,
+          label: 'Forward lock stop',
+          kind: 'stop',
+          cue: 'Steer Full Right along the white path and stop before the wall at this yellow pin',
+        },
+        {
+          x: -2.0,
+          z: 0.5,
+          label: 'Reverse lock stop',
+          kind: 'stop',
+          cue: 'Reverse Full Left along the path and stop before the left wall at this yellow pin',
+        },
+        {
+          x: 1.2,
+          z: -1.0,
+          label: 'Finish heading',
+          kind: 'stop',
+          cue: 'Straighten into the return lane and stop on this yellow finish pin',
+          alignmentBar: { x: 1.2, z: -1.0, yaw: 0, width: 2.4 },
+        },
       ],
       trajectory: [
-        { x: -1.2, z: 2.5 },
-        { x: 2.6, z: -0.5 },
-        { x: -1.8, z: 1.0 },
-        { x: 1.2, z: -1.0 },
+        { x: -1.2, z: 2.5, gear: 'D' },
+        { x: 2.6, z: -0.5, gear: 'D' },
+        { x: -1.8, z: 1.0, gear: 'R' },
+        { x: 1.2, z: -1.0, gear: 'D' },
       ],
       evaluateStep(state, step) {
         if (step === 0 && state.x >= 1.4 && Math.abs(state.velocity) < 0.15) return { nextStep: 1 }
@@ -393,6 +498,7 @@ function buildScenario(id: string): ScenarioConfig {
     const extraWidth = Math.max(0, (profile.turningRadius - 4.9) * 1.3)
     const roadHalf = (diff === 'HELL' ? 5.15 : diff === 'HARD' ? 5.35 : 5.7) + extraWidth
     const startX = -2.3 - extraWidth * 0.65
+    const targetX = 2.0 + extraWidth * 0.45
     return {
       id: 'u-turn',
       name: 'U-Turn',
@@ -401,27 +507,46 @@ function buildScenario(id: string): ScenarioConfig {
       category: 'manoeuvre',
       description: 'Execute a smooth single-arc U-turn inside the marked width without mounting either boundary.',
       start: { x: startX, z: 4.5, heading: 0, gear: 'P' },
-      target: { x: 2.0 + extraWidth * 0.45, z: 1.0, width: 5.5 + extraWidth * 1.1, length: 6.0, yaw: Math.PI, kind: 'finish' },
+      target: { x: targetX, z: 1.0, width: 5.5 + extraWidth * 1.1, length: 6.0, yaw: Math.PI, kind: 'finish' },
       obstacles: [
         { id: 'uturn-left', kind: 'wall', x: -roadHalf, z: 0, hx: 0.15, hz: 10, yaw: 0 },
         { id: 'uturn-right', kind: 'wall', x: roadHalf, z: 0, hx: 0.15, hz: 10, yaw: 0 },
       ],
       steps: [
-        `Shift to D, keep wide left, and begin steering Full Right at low speed.`,
-        `Watch the outer front corner as you sweep across the apex.`,
-        `Unwind to Center as you enter the return lane, stop in the finish box, and shift to P.`,
+        `Shift to D, keep wide left along the white path, and start Full Right at the yellow turn-in pin.`,
+        `Hold Full Right at low speed around the yellow apex pin while watching your outer front corner.`,
+        `Unwind to Center into the return lane, stop on the yellow finish pin, and shift to P.`,
       ],
       references: [
-        { x: -1.2, z: 1.8, label: 'Apex sweep' },
-        { x: 2.0, z: -1.2, label: 'Return alignment' },
-        { x: 2.0, z: 1.0, label: 'Finish box', pin: false },
+        {
+          x: startX,
+          z: 0.5,
+          label: 'Wide turn-in point',
+          kind: 'stop',
+          cue: 'Stay wide left until your car center reaches this yellow pin, then steer Full Right',
+          alignmentBar: { x: startX, z: 0.5, yaw: 0, width: 2.0 },
+        },
+        {
+          x: 0,
+          z: -2.2,
+          label: 'Apex sweep',
+          kind: 'follow',
+          cue: 'Hold Full Right around the turn past this yellow apex pin',
+        },
+        {
+          x: targetX,
+          z: 1.0,
+          label: 'Finish box',
+          kind: 'stop',
+          cue: 'Unwind to Center and stop on this yellow finish pin',
+          alignmentBar: { x: targetX, z: 1.0, yaw: 0, width: 2.2 },
+        },
       ],
       trajectory: [
-        { x: -2.3, z: 4.5 },
-        { x: -1.6, z: 0.5 },
-        { x: 0.2, z: -2.2 },
-        { x: 2.0, z: -0.6 },
-        { x: 2.0, z: 1.0 },
+        { x: startX, z: 4.5, gear: 'D' },
+        { x: startX, z: 0.5, gear: 'D' },
+        { x: 0.2, z: -2.2, gear: 'D' },
+        { x: targetX, z: 1.0, gear: 'D' },
       ],
       evaluateStep(state, step) {
         if (step === 0 && Math.abs(state.heading) > 0.9) return { nextStep: 1 }
@@ -453,13 +578,33 @@ function buildScenario(id: string): ScenarioConfig {
         `Stop inside the upper finish box and shift to P.`,
       ],
       references: [
-        { x: 0, z: 2.5, label: 'Climb point' },
-        { x: 0, z: -3, label: 'Finish box' },
+        {
+          x: 0,
+          z: 2.0,
+          label: 'Climb guide',
+          kind: 'follow',
+          cue: 'Drive straight over this yellow centerline pin without rolling back',
+        },
+        {
+          x: 0,
+          z: 2.0,
+          label: 'Climb guide',
+          kind: 'follow',
+          cue: 'Keep straight over the yellow pin toward the upper finish box',
+        },
+        {
+          x: 0,
+          z: -3,
+          label: 'Finish box',
+          kind: 'stop',
+          cue: 'Stop with your car center on this yellow finish pin, then shift to P',
+          alignmentBar: { x: 0, z: -3, yaw: 0, width: 2.4 },
+        },
       ],
       trajectory: [
-        { x: 0, z: 5 },
-        { x: 0, z: 1 },
-        { x: 0, z: -3 },
+        { x: 0, z: 5, gear: 'D' },
+        { x: 0, z: 1, gear: 'D' },
+        { x: 0, z: -3, gear: 'D' },
       ],
       evaluateStep(state, step) {
         if (step === 0 && state.gear === 'D' && state.velocity > 0.2) return { nextStep: 1 }
@@ -484,22 +629,37 @@ function buildScenario(id: string): ScenarioConfig {
     target: { x: targetX, z: -3, width: 2.35, length: 5.4, yaw: 0, kind: 'pull-over' },
     obstacles: curbObstacles,
     steps: [
-      `Shift to D and steer gently toward the ${mirrorWord} curb while watching your ${mirrorWord} mirror.`,
-      `Straighten out 20–40 cm from the curb inside the bay.`,
-      `Stop cleanly within 50 cm of the curb and shift to P.`,
+      `Shift to D, follow the white path beside the ${mirrorWord} curb (20–40 cm gap), and stop at the yellow pin.`,
+      `Shift to R, keep wheels centered, and reverse straight along the curb into the bay (stop on the yellow pin).`,
+      `Verify you are within 50 cm of the curb inside the bay and shift to P.`,
     ],
     references: [
-      { x: targetX, z: 0.5, label: 'Curb approach' },
-      { x: targetX, z: -3, label: 'Curb finish' },
+      {
+        x: targetX,
+        z: -6.6,
+        label: 'Curb pull-past stop',
+        kind: 'stop',
+        cue: 'Pull parallel to the curb along the white path and stop at this yellow pin',
+        alignmentBar: { x: targetX, z: -6.6, yaw: 0, width: 2.0 },
+      },
+      {
+        x: targetX,
+        z: -3,
+        label: 'Bay reverse stop',
+        kind: 'stop',
+        cue: 'Reverse straight along the curb and stop with your car center on this yellow bay pin',
+        alignmentBar: { x: targetX, z: -3, yaw: 0, width: 2.0 },
+      },
+      { x: targetX, z: -3, label: 'Curb finish', pin: false },
     ],
     trajectory: [
-      { x: startX, z: 5 },
-      { x: targetX, z: 0.5 },
-      { x: targetX, z: -3 },
+      { x: startX, z: 5, gear: 'D' },
+      { x: targetX, z: -6.6, gear: 'D' },
+      { x: targetX, z: -3, gear: 'R' },
     ],
     evaluateStep(state, step) {
-      if (step === 0 && Math.abs(state.x - targetX) < 0.7) return { nextStep: 1 }
-      if (step === 1 && state.z <= -1.5 && Math.abs(state.heading) < 0.14) return { nextStep: 2 }
+      if (step === 0 && state.z <= -5.8 && Math.abs(state.x - targetX) < 0.7 && Math.abs(state.velocity) < 0.15) return { nextStep: 1 }
+      if (step === 1 && state.gear === 'R' && state.z >= -3.6 && Math.abs(state.x - targetX) < 0.65 && Math.abs(state.heading) < 0.14) return { nextStep: 2 }
       return { nextStep: step }
     },
   }
@@ -611,10 +771,58 @@ const SCENARIO_IDS = [
   'pull-over-reverse',
 ] as const
 
+function syncReferencesWithGuidance(
+  id: string,
+  references: Omit<ReferencePoint, 'trigger'>[],
+  phaseEnd: Record<number, { x: number; z: number; heading: number }>,
+  phaseMid: Record<number, { x: number; z: number; heading: number }>,
+): Omit<ReferencePoint, 'trigger'>[] {
+  const refs = references.map((r) => ({ ...r }))
+  const applyStop = (idx: number, pt?: { x: number; z: number }) => {
+    if (!pt || !refs[idx]) return
+    refs[idx].x = pt.x
+    refs[idx].z = pt.z
+    if (refs[idx].alignmentBar) {
+      refs[idx].alignmentBar = { ...refs[idx].alignmentBar, x: pt.x, z: pt.z }
+    }
+  }
+
+  if (id === 'reverse-bay-parking' || id === 'forward-bay-parking' || id === 'angled-parking') {
+    applyStop(0, phaseEnd[0])
+  } else if (id === 'three-point-turn') {
+    applyStop(0, phaseEnd[1])
+    applyStop(1, phaseEnd[3])
+  } else if (id === 'u-turn') {
+    applyStop(0, phaseEnd[0])
+    if (phaseMid[1] && refs[1]) {
+      refs[1].x = phaseMid[1].x
+      refs[1].z = phaseMid[1].z
+    }
+  } else if (id === 'pull-over-reverse') {
+    applyStop(0, phaseEnd[0])
+  }
+  return refs
+}
+
 function createDynamicScenarioDrill(id: string): DrivingDrill {
   const initial = buildScenario(id)
   const setup = () => {
+    const ui = useUI.getState()
+    const ctx = getContext()
     const scenario = buildScenario(id)
+    const guidance = computeDrillGuidancePath({
+      drillId: scenario.id,
+      startPos: { x: scenario.start.x, z: scenario.start.z },
+      heading: scenario.start.heading,
+      obstacles: scenario.obstacles,
+      roadGrade: scenario.roadGrade,
+      trafficSide: ui.trafficSide,
+      difficulty: ui.difficulty,
+      profile: ctx.profile,
+    })
+    const trajectory = guidance.trajectory.length >= 2 ? guidance.trajectory : (scenario.trajectory ?? [])
+    const references = syncReferencesWithGuidance(id, scenario.references, guidance.phaseEnd, guidance.phaseMid)
+
     resetSim(undefined, {
       startPos: { x: scenario.start.x, z: scenario.start.z },
       heading: scenario.start.heading,
@@ -623,8 +831,8 @@ function createDynamicScenarioDrill(id: string): DrivingDrill {
       obstacles: scenario.obstacles,
       drillId: scenario.id,
       targetArea: scenario.target,
-      targetTrajectory: scenario.trajectory ?? [],
-      referencePoints: scenario.references,
+      targetTrajectory: trajectory,
+      referencePoints: references,
       roadGrade: scenario.roadGrade,
       gradeOrigin: scenario.gradeOrigin,
     })

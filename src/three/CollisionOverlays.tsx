@@ -155,7 +155,7 @@ export function ParkingSpaceOverlay() {
   )
 }
 
-/** 3D vertical yellow beacon + ground ring for the current coaching reference point. */
+/** 3D vertical yellow beacon, ground ring, and optional stop/turn-in alignment bar. */
 function ActiveReferencePin({ stepIndex }: { stepIndex: number }) {
   const ringRef = useRef<THREE.Mesh>(null!)
   const pin = sim.referencePoints[Math.min(stepIndex, Math.max(0, sim.referencePoints.length - 1))]
@@ -168,39 +168,159 @@ function ActiveReferencePin({ stepIndex }: { stepIndex: number }) {
 
   if (!pin || pin.pin === false) return null
   const y = surfaceHeight(pin.z)
+  const isMirrorCue = pin.kind === 'mirror'
+  const bar = pin.alignmentBar
+
   return (
-    <group position={[pin.x, y, pin.z]}>
-      <mesh ref={ringRef} position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.32, 0.44, 28]} />
-        <meshBasicMaterial color="#facc15" transparent opacity={0.92} side={THREE.DoubleSide} toneMapped={false} />
-      </mesh>
-      <mesh position={[0, 0.85, 0]}>
-        <cylinderGeometry args={[0.045, 0.045, 1.65, 12]} />
-        <meshBasicMaterial color="#facc15" transparent opacity={0.78} toneMapped={false} />
-      </mesh>
-      <mesh position={[0, 1.72, 0]}>
-        <sphereGeometry args={[0.11, 14, 14]} />
-        <meshBasicMaterial color="#fde047" toneMapped={false} />
-      </mesh>
-    </group>
+    <>
+      <group position={[pin.x, y, pin.z]}>
+        <mesh ref={ringRef} position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[isMirrorCue ? 0.24 : 0.32, isMirrorCue ? 0.36 : 0.46, 28]} />
+          <meshBasicMaterial color="#facc15" transparent opacity={0.94} side={THREE.DoubleSide} toneMapped={false} />
+        </mesh>
+        {isMirrorCue && (
+          <mesh position={[0, 0.026, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.1, 0.17, 20]} />
+            <meshBasicMaterial color="#fde047" transparent opacity={0.9} side={THREE.DoubleSide} toneMapped={false} />
+          </mesh>
+        )}
+        <mesh position={[0, 0.85, 0]}>
+          <cylinderGeometry args={[0.045, 0.045, 1.65, 12]} />
+          <meshBasicMaterial color="#facc15" transparent opacity={0.8} toneMapped={false} />
+        </mesh>
+        <mesh position={[0, 1.72, 0]}>
+          <sphereGeometry args={[0.115, 14, 14]} />
+          <meshBasicMaterial color="#fde047" toneMapped={false} />
+        </mesh>
+      </group>
+      {bar && (
+        <group position={[bar.x, surfaceHeight(bar.z) + 0.032, bar.z]} rotation={[0, bar.yaw ?? 0, 0]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[bar.width ?? 2.2, 0.1]} />
+            <meshBasicMaterial color="#facc15" transparent opacity={0.78} side={THREE.DoubleSide} toneMapped={false} />
+          </mesh>
+        </group>
+      )}
+    </>
   )
+}
+
+interface TrajectoryLeg {
+  gear: 'D' | 'R'
+  points: { x: number; z: number }[]
+}
+
+function splitTrajectoryLegs(points: typeof sim.targetTrajectory): TrajectoryLeg[] {
+  const legs: TrajectoryLeg[] = []
+  for (const pt of points) {
+    const gear = pt.gear ?? 'D'
+    const last = legs[legs.length - 1]
+    if (!last || last.gear !== gear) {
+      if (last && last.points.length > 0) {
+        const prev = last.points[last.points.length - 1]
+        legs.push({ gear, points: [prev, { x: pt.x, z: pt.z }] })
+      } else {
+        legs.push({ gear, points: [{ x: pt.x, z: pt.z }] })
+      }
+    } else {
+      last.points.push({ x: pt.x, z: pt.z })
+    }
+  }
+  return legs.filter((leg) => leg.points.length >= 2)
+}
+
+function computeChevrons(points: { x: number; z: number }[], spacing = 2.0): { x: number; z: number; yaw: number }[] {
+  const chevrons: { x: number; z: number; yaw: number }[] = []
+  let accum = spacing * 0.45
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i]
+    const b = points[i + 1]
+    const dx = b.x - a.x
+    const dz = b.z - a.z
+    const segLen = Math.hypot(dx, dz)
+    if (segLen < 1e-3) continue
+    accum += segLen
+    if (accum >= spacing) {
+      accum = 0
+      chevrons.push({
+        x: (a.x + b.x) * 0.5,
+        z: (a.z + b.z) * 0.5,
+        yaw: Math.atan2(dx, dz),
+      })
+    }
+  }
+  return chevrons
 }
 
 function TrajectoryOverlay() {
   const mode = useUI((state) => state.mode)
   const aids = useUI((state) => state.aids)
   const revision = useUI((state) => state.sceneRevision)
+  const gear = useUI((state) => state.gear)
+  const stepIndex = useUI((state) => state.stepIndex)
   void revision
+  void stepIndex
+
   if (mode === 'exam' || !aids.guideLines || sim.targetTrajectory.length < 2) return null
+
+  const legs = splitTrajectoryLegs(sim.targetTrajectory)
+  if (legs.length === 0) return null
+
+  let activeLegIdx = 0
+  if (gear !== 'P') {
+    const vx = sim.vehicle.x
+    const vz = sim.vehicle.z
+    let bestDist = Infinity
+    legs.forEach((leg, idx) => {
+      if (leg.gear !== gear) return
+      for (const pt of leg.points) {
+        const d = Math.hypot(pt.x - vx, pt.z - vz)
+        if (d < bestDist) {
+          bestDist = d
+          activeLegIdx = idx
+        }
+      }
+    })
+  }
+
   return (
-    <Line
-      points={sim.targetTrajectory.map((point) => [point.x, surfaceHeight(point.z) + 0.028, point.z] as [number, number, number])}
-      color="#e2e8f0"
-      lineWidth={2}
-      dashed
-      dashSize={0.35}
-      gapSize={0.28}
-    />
+    <>
+      {legs.map((leg, idx) => {
+        const isActive = idx === activeLegIdx
+        const color = leg.gear === 'R' ? (isActive ? '#7dd3fc' : '#94a3b8') : (isActive ? '#f8fafc' : '#cbd5e1')
+        const chevrons = isActive ? computeChevrons(leg.points) : []
+        return (
+          <group key={`traj-leg-${idx}`}>
+            <Line
+              points={leg.points.map((point) => [point.x, surfaceHeight(point.z) + (isActive ? 0.032 : 0.024), point.z] as [number, number, number])}
+              color={color}
+              lineWidth={isActive ? 2.5 : 1.5}
+              dashed
+              dashSize={0.34}
+              gapSize={0.24}
+              transparent
+              opacity={isActive ? 0.94 : 0.32}
+            />
+            {chevrons.map((ch, cIdx) => (
+              <group
+                key={`chev-${idx}-${cIdx}`}
+                position={[ch.x, surfaceHeight(ch.z) + 0.036, ch.z]}
+                rotation={[0, ch.yaw, 0]}
+              >
+                <mesh position={[-0.075, 0, 0.01]} rotation={[-Math.PI / 2, 0, 0.68]}>
+                  <planeGeometry args={[0.06, 0.24]} />
+                  <meshBasicMaterial color={color} transparent opacity={0.95} side={THREE.DoubleSide} toneMapped={false} />
+                </mesh>
+                <mesh position={[0.075, 0, 0.01]} rotation={[-Math.PI / 2, 0, -0.68]}>
+                  <planeGeometry args={[0.06, 0.24]} />
+                  <meshBasicMaterial color={color} transparent opacity={0.95} side={THREE.DoubleSide} toneMapped={false} />
+                </mesh>
+              </group>
+            ))}
+          </group>
+        )
+      })}
+    </>
   )
 }
 
