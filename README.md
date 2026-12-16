@@ -1,89 +1,106 @@
-# Practice Parking
+# Practice Parking — 3D Browser Driving & Parking Simulator
 
-India-first 3D driving and parking practice simulator.
+**Live App:** [driving.technologypro.in](https://driving.technologypro.in) · **Direct Drill:** [Parallel Parking](https://driving.technologypro.in/?drill=parallel-parking) · **Architecture Deep-Dive:** [docs/ARCHITECTURE_QA.md](docs/ARCHITECTURE_QA.md)
 
-Free Drive (1–6 lanes) plus **10 parking and manoeuvre drills** with 3 selectable vehicles (Hatchback, Sedan, SUV), RHD/LHD traffic orientation, Metric/Imperial units, Normal/Hard/Tight (Hell) bay difficulty, Practice/Exam modes, and keyboard or touch input.
+Zero-backend, real-time 3D driving and parking simulator built in the browser with **React 18**, **TypeScript (`strict`)**, **Three.js / React Three Fiber**, **Zustand**, and **Tailwind CSS**. Designed to teach mirror judgement and low-speed spatial awareness across **10 structured manoeuvres + infinite Free Drive**, supporting both **Right-Hand Drive (India/UK/AU)** and **Left-Hand Drive (US/EU)**, **3 vehicle profiles** (Hatchback, Sedan, SUV), **automated closed-loop 1×/2× demos**, and **Exam Mode**.
 
-## Live App & Hosting
+---
 
-- **Live Web App:** https://driving.technologypro.in
-- **Vercel URL:** https://driving-simulator-ivory.vercel.app
-- **Source Repository:** https://github.com/pagarevijayy/driving-simulator
-- **Hosting:** Deployed on **Vercel** (`vite` framework, auto-deployed from `main`).
+## Engineering Highlights
+
+- **Single-Context 5-Camera WebGL PiP Pipeline (`src/three/InCarCameras.tsx`, `src/sim/pipLayout.ts`):** Renders 3 live horizontally mirrored mirrors (Left/Right ORVMs showing the player's own rear flank + Center IRVM), a 360° overhead minimap, and an auto-activating Reverse Camera into offscreen `THREE.WebGLRenderTarget` buffers within a single WebGL context—composited via an orthographic pass with a custom GLSL `roundedBoxSDF` bezel shader and ACES Filmic tone matching. All 5 WebGL viewports and coaching panels can be dragged anywhere on screen and stay synced at 60 fps.
+- **Decoupled 60 FPS Simulation & 20 Hz UI Store (`src/sim/SimulationLoop.tsx`, `src/sim/store.ts`):** Physics, OBB collision, ultrasonic ray/box clearance, and Three.js ref transforms mutate a non-reactive `sim` object at 60 fps inside `useFrame`, while Zustand (`useUI`) receives throttled ~20 Hz HUD snapshots—avoiding React re-renders and GC pressure in the hot loop.
+- **Ackermann Bicycle Dynamics & 2D OBB SAT (`src/sim/physics.ts`, `src/sim/collision.ts`):** Pure TypeScript bicycle model with speed-aware progressive keyboard steering, exact `0.1`-turn holding via inverse response-curve mapping (`steeringInputForTurns`), optional `Hold` latching (`F`), road-grade gravity for Hill Start rollback, Oriented Bounding Box Separating Axis Theorem (`obbIntersect`), 9-iteration binary-search impact clamping, and 6-zone centimeter proximity sensing.
+- **Closed-Loop Autopilot Demo (`src/drills/demoDriver.ts`, `src/drills/guidancePath.ts`):** Drives all 10 drills through the exact same `DriveInput` physics path as a human player (gear shifts, steering rate limits, speed control)—no scripted rails.
+- **Zero-Allocation Streaming World (`src/three/StreamingRoadWorld.tsx`):** Free Drive streams a 9-tile (`96 m` each) sliding ring of `THREE.InstancedMesh` props and batched lane-marking geometry, recycling deterministically by world tile ID with zero per-frame allocations.
+- **Headless WebGL E2E Telemetry Suite (`smoke.mjs`):** Puppeteer + SwiftShader WebGL verification asserting `console.error === 0`, `pageerror === 0`, all 10 fixed-drill spawn poses, Hill Start rollback, Exam freeze, `0.2`-turn steering hold while moving, draggable mirrors/panels, browser `History` Back navigation, and `390×844` mobile layout bounds.
+
+---
 
 ## Stack
 
-- React 18 + TypeScript
-- Vite 5
-- Three.js 0.160 + React Three Fiber 8 + Drei 9
-- Zustand 4
-- TailwindCSS 3
+| Layer | Choice | Details |
+| :--- | :--- | :--- |
+| **UI & App Shell** | React 18 + TypeScript (`strict`) + Tailwind CSS | Accessible DOM HUD, responsive mobile/desktop controls, deep-link routing (`?drill=<id>`) |
+| **3D & Shaders** | Three.js `0.160` + React Three Fiber 8 + Drei 9 | Single-context `<Canvas>`, procedural `CanvasTexture` surfaces, custom GLSL PiP shader |
+| **State** | Mutable `sim` (60 Hz) + Zustand 4 (20 Hz) | Strict separation between frame-rate physics and reactive HUD state; `localStorage` persistence |
+| **Build & Test** | Vite 5 + Puppeteer Core (`smoke.mjs`) | Fast static bundle on Vercel + automated headless WebGL E2E checks |
 
-## Features
+---
 
-- **10 Precision Drills + Free Drive:** Parallel Parking, Reverse Bay Parking (90°), Forward Bay Parking (90°), Angled Bay Parking (45°), Pulling Out of a Tight Spot, Reverse S-Curve, Three-Point Turn, U-Turn, Hill Start, Pull Over & Curb Reverse, and 1–6 lane Free Drive.
-- **3 Vehicle Profiles:** Tata Altroz Hatchback (default, 3.99 m), Midsize Sedan (4.50 m), and SUV (4.75 m) with Ackermann front-wheel geometry and matching turning radii.
-- **2026 Cockpit & Live Mirror Suite:** Wraparound dashboard with dual live digital displays (instrument cluster + Park Assist), ambient LED trim, continuous A-pillars & frameless IRVM, sculpted aerodynamic ORVMs, and GPU-rendered horizontally mirrored Left/Right/Center mirrors, 360° Top Minimap, and auto-activating Reverse Camera with dynamic steering-projected guidelines.
-- **Procedural 3D Environment:** Cached CanvasTextures for asphalt aggregate, interlocking sidewalk pavers, grass terrain, foliage canopies, and modern architectural building facades, plus a distant rolling-hills/skyline horizon and ACESFilmic lighting.
-- **Coaching & Scoring:** Monotonic step checklists, 3D reference pins, ultrasonic proximity radar & beeps, Practice vs. Exam lock mode, and `localStorage` attempt history.
+## Product Features
+
+- **10 Structured Drills + Free Drive:** Parallel Parking, Reverse Bay Parking (90°), Forward Bay Parking (90°), Angled Bay Parking (45°), Pulling Out of a Tight Spot, Reverse S-Curve, Three-Point Turn, U-Turn, Hill Start (8% grade), Pull Over & Curb Reverse, plus 1–6 lane Free Drive.
+- **3 Parametric Vehicle Profiles:** Tata Altroz Hatchback (`3.99 m`, default), Midsize Sedan (`4.50 m`), and SUV (`4.75 m`) scaling wheelbases, overhangs, track widths, seat eye-points, and turning radii.
+- **Global Orientation & Bay Tightness:** Switch dynamically between **Left-side / RHD** and **Right-side / LHD**, **Metric (`km/h · cm`)** and **Imperial (`mph · cm`)**, and **Normal / Hard / Tight (~20 cm)** bay clearances.
+- **Practice vs. Exam Mode:** Practice mode includes Watch Demo (`1×`/`2×`), yellow 3D reference pins, dynamic trajectories, 360° minimap, Reverse Camera, and toggleable coaching banner (`G` / `✕`). Exam mode locks the view to 1st-person cockpit + 3 mirrors only and freezes on submission with centimeter clearance scoring.
+- **Customizable Cockpit HUD:** Drag and reposition Left/Right/Center mirrors, 360° Top Minimap, Reverse Camera, coaching banner, and step checklist anywhere on screen (persisted locally; double-click or `↺ Layout` to reset).
+
+---
 
 ## Controls
 
 | Input | Action |
-| --- | --- |
-| `W` / `↑` (or Throttle) | Start & Accelerate (auto-shifts `P → D` when parked) |
-| `S` / `↓` / `Space` | Brake (on-screen Brake also supports click/push-up latch) |
-| `A` / `←`, `D` / `→` | Steer left / right |
+| :--- | :--- |
+| `W` / `↑` (or right Throttle pedal) | Start & Accelerate (auto-shifts `P → D` when parked) |
+| `S` / `↓` / `Space` (or left Brake pedal) | Brake (on-screen Brake also supports click/push-up latch) |
+| `A` / `←`, `D` / `→` | Progressive fine steer left / right |
+| `F` (or `Hold` button) | Toggle Steering Hold mode (keeps wheel angle on key release) |
+| `,` / `.` or `Shift+A/D` (or `‹0.1` / `0.1›`) | Step & hold steering wheel in exact `0.1`-turn increments (e.g. `0.2 turns`) |
 | `1`–`7` | Steering lock presets (`1` Full Left .. `4` Center .. `7` Full Right; holds lock) |
-| `R` | Shift to Reverse / toggle `D ↔ R` (below ~1.25 km/h; `Cmd/Ctrl+R` left for browser) |
-| `P` | Shift to Park (and Finish/evaluate drill after 1.5 s) |
+| `R` | Shift to Reverse / toggle `D ↔ R` (below ~1.25 km/h; `Cmd/Ctrl+R` preserved for browser) |
+| `P` | Shift to Park (and evaluate drill after 1.5 s) |
 | `Enter` | Finish/evaluate current drill (or Retry on result modal) |
 | `T` / `Backspace` | Reset current drill |
 | `C` | Cycle camera (`1st-Person Cockpit` → `Top View` → `Chase`; `Reverse` appears in `R`) |
-| `E` | Toggle Practice / Exam mode |
+| `E` / `G` | Toggle Practice / Exam mode (`E`) or Hide/Show center coaching banner (`G`) |
 | `H` / `V` / `B` / `M` | Toggle Guide lines, Reverse camera, Steering presets, Sound |
-| Drag windshield (1P) | Look left / right / up / down |
-| Drag wheel HUD | Progressive steering (holds lock on release) |
-| Gear selector | Select `P` / `R` / `D` (safe low speed only) |
+| Drag windshield (1P) | Head-look left / right / up / down |
+| Drag wheel HUD | Continuous steering (holds angle on release; click readout to Center) |
+| Drag mirrors / instruction panels | Reposition any PiP mirror, 360° minimap, reverse cam, or banner (double-click to reset) |
 
-New sessions open in **1st-Person Cockpit** view with live Left, Center, Right mirrors and the 360° Top Minimap. Parking drills start in **P** — press `W` / `↑` (or click `Shift to D`) to start driving forward, or press `R` to shift into Reverse. Free Drive starts in **D**.
+---
 
-## Architecture
+## Repository Layout
 
-```
+```text
 src/
-  sim/           Traffic config, vehicle profiles, physics, shared road geometry, store, audio, PiP layout
-  three/         R3F scene, procedural textures, 2026 vehicle cockpit, environment, cameras, obstacles
-  drills/        Shared drill contract, scoring, 10 manoeuvre scenarios, Free Drive, attempt history
-  ui/            Landing page, Simulator shell, SetupModal, OnboardingOverlay, keyboard controls
+  sim/           Vehicle profiles, bicycle physics + steering hold, OBB SAT collision, road geometry, PiP layout, Zustand store, audio
+  three/         R3F scene, procedural CanvasTextures, 2026 vehicle cockpit, 5-camera WebGL PiP compositor, streamed Free Drive world
+  drills/        DrivingDrill contract, 10 manoeuvre drills, closed-loop autopilot demo driver, guidance path solver, attempt history
+  ui/            Landing page, Simulator HUD, draggable PiP bezels, SetupModal, OnboardingOverlay, keyboard controls
+public/
+  robots.txt     Search & AI crawler directives
+  sitemap.xml    Root + ?drill=<id> deep-links
+  llms.txt       Structured capability summary for AI assistants
+docs/
+  ARCHITECTURE_QA.md   Engineering rationale, tradeoffs & debugging playbook
 ```
 
-- `src/sim/road.ts` is the shared source for road width, lane centers, divider, edge lines, curbs, and shoulders; the divider is paint and has no collision mesh.
-- Free Drive recycles a bounded ring of 96 m tiles with deterministic trees, streetlamps, and buildings; parking drills keep their world geometry fixed.
-- The simulation loop runs inside `useFrame`, owns vehicle and collision updates, and mutates a shared `sim` object. The HUD subscribes to Zustand updates at ~20 Hz.
+---
 
-## Run
+## Local Development & Verification
 
-```bash
+```sh
 npm install
-npm run dev          # http://localhost:5173
-npm run typecheck    # tsc -p tsconfig.json --noEmit
-npm run build        # typecheck + production Vite build
+npm run typecheck    # tsc -p tsconfig.json --noEmit (strict mode)
+npm run build        # typecheck + production Vite bundle
+npm run dev          # Vite dev server (http://localhost:5173)
 ```
 
-### Smoke test
+### Headless WebGL Smoke Suite
 
-A headless browser test (`smoke.mjs`) verifies landing page & simulator load, all 10 fixed-drill spawn poses, Free Drive 1–6 lane selection, forward/reverse driving, `R` gear-shift speed interlock, `T` reset, `1–7` steering presets, `C` camera cycling, Finish result modal, Exam lock/retry, Hill Start rollback, and mobile touch layout bounds.
-
-```bash
-npm run dev          # start dev server in one terminal
-node smoke.mjs       # run smoke test in another (or pass APP_URL=...)
+```sh
+npm run build
+npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
+APP_URL=http://127.0.0.1:4173/ node smoke.mjs
 ```
 
-Uses `puppeteer-core` against the installed Brave/Chrome browser. Set `APP_URL`, `BROWSER_EXECUTABLE`, and `OUT_DIR` env vars to override defaults. Screenshots land in `.smoke/` by default.
+Uses `puppeteer-core` with SwiftShader WebGL against local Brave/Chrome (`BROWSER_EXECUTABLE` and `OUT_DIR` env vars override defaults; screenshots write to `.smoke/`).
 
-## Notes
+---
 
-- Vehicle and environment visuals are procedural Three.js geometry paired with cached CanvasTextures (no external `.glb` or texture network requests).
-- Physics is a bicycle model with arcade-style constants tuned for accurate turning radii, wheelbase geometry, low-speed creep, and SAT collision bounds.
-- Traffic configuration (`TrafficConfiguration` in `src/sim/config.ts`) supports both RHD/left-side and LHD/right-side driving dynamically.
+## Documentation
+
+- [Architecture & Tech-Stack Rationale (Q&A)](docs/ARCHITECTURE_QA.md) — deep dive into why each architectural choice was made, known tradeoffs, and the debugging/verification workflow.
+- [Engineering Handoff Notes](HANDOFF.md) — coordinate invariants, completed milestones, and open engineering backlog.

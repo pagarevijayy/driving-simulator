@@ -4,8 +4,27 @@
 
 import { useEffect } from 'react'
 import { input, requestGearChange, sim, toggleDriveReverse, useUI } from '../sim/store'
+import { getActiveVehicleProfile } from '../sim/vehicle'
+import { steeringInputForTurns, steeringTurnsFromDeg } from '../sim/physics'
 
 const PRESET_VALUES = [1, 0.67, 0.33, 0, -0.33, -0.67, -1] // 1=Full Left .. 4=Center .. 7=Full Right
+
+function nudgeHeldSteerByTurns(deltaTurns: number): void {
+  const ui = useUI.getState()
+  const profile = getActiveVehicleProfile()
+  const currentDeg = (sim.vehicle.steeringAngle * 180) / Math.PI
+  const baseTurns =
+    input.heldSteer !== null
+      ? Math.round(steeringTurnsFromDeg(currentDeg, profile) * 10) / 10
+      : Math.round(steeringTurnsFromDeg(currentDeg, profile) * 10) / 10
+  const maxTurns = (profile.maxSteeringAngleDeg * profile.steeringWheelRatio) / 360
+  const nextTurns = Math.max(-maxTurns, Math.min(maxTurns, Math.round((baseTurns + deltaTurns) * 10) / 10))
+  const nextInput = Math.abs(nextTurns) < 0.05 ? null : steeringInputForTurns(nextTurns, profile)
+  input.keyboardSteer = 0
+  input.keyboardSteerHoldSec = 0
+  input.keyboardSteerDir = 0
+  ui.setHeldSteer(nextInput)
+}
 
 export function useKeyboardControls(onFinish?: () => void): void {
   useEffect(() => {
@@ -25,7 +44,8 @@ export function useKeyboardControls(onFinish?: () => void): void {
         'KeyW', 'KeyA', 'KeyS', 'KeyD',
         'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
         'Space', 'KeyR', 'KeyP', 'KeyT', 'Backspace',
-        'KeyC', 'KeyE', 'KeyH', 'KeyV', 'KeyB', 'KeyM',
+        'KeyC', 'KeyE', 'KeyF', 'KeyG', 'KeyH', 'KeyV', 'KeyB', 'KeyM',
+        'Comma', 'Period',
         'Enter', 'Escape',
         'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7',
       ].includes(code)
@@ -94,6 +114,17 @@ export function useKeyboardControls(onFinish?: () => void): void {
         ui.setMode(ui.mode === 'practice' ? 'exam' : 'practice')
         return
       }
+      if (code === 'KeyF') {
+        ui.toggleSteerHoldMode()
+        const holdOn = !ui.steerHoldMode
+        ui.showToast(holdOn ? 'Steering Hold ON (keeps angle on release)' : 'Steering Auto-Center ON')
+        return
+      }
+      if (code === 'KeyG') {
+        ui.toggleAid('coachCalls')
+        ui.showToast(ui.aids.coachCalls ? 'Coaching banner hidden' : 'Coaching banner shown')
+        return
+      }
       if (code === 'KeyH') {
         ui.toggleAid('guideLines')
         return
@@ -108,6 +139,16 @@ export function useKeyboardControls(onFinish?: () => void): void {
       }
       if (code === 'KeyM') {
         ui.toggleSound()
+        return
+      }
+
+      // , / . or Shift+Steer step and hold the steering wheel in exact 0.1-turn increments.
+      if (code === 'Comma' || (e.shiftKey && (code === 'KeyA' || code === 'ArrowLeft'))) {
+        nudgeHeldSteerByTurns(0.1)
+        return
+      }
+      if (code === 'Period' || (e.shiftKey && (code === 'KeyD' || code === 'ArrowRight'))) {
+        nudgeHeldSteerByTurns(-0.1)
         return
       }
 

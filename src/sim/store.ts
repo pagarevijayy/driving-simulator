@@ -201,6 +201,7 @@ interface UIState {
   setupOpen: boolean
   stepsOpen: boolean
   controlPanelOpen: boolean
+  steerHoldMode: boolean
   heldSteerPreset: number | null
   collisionCount: number
   correctionCount: number
@@ -246,6 +247,7 @@ interface UIState {
   setSetupOpen: (open: boolean) => void
   setStepsOpen: (open: boolean) => void
   setControlPanelOpen: (open: boolean) => void
+  toggleSteerHoldMode: () => void
   setHeldSteer: (value: number | null, playAudio?: boolean) => void
   setCounters: (c: number, co: number, shifts: number, cd: number, minSensor: number, sensors: UltrasonicZones, t: number, stepIndex: number) => void
   setCompletion: (done: boolean, msg: string, visible: boolean) => void
@@ -285,6 +287,7 @@ export const useUI = create<UIState>((set, get) => ({
   setupOpen: false,
   stepsOpen: false,
   controlPanelOpen: false,
+  steerHoldMode: false,
   heldSteerPreset: null,
   collisionCount: 0,
   correctionCount: 0,
@@ -398,6 +401,11 @@ export const useUI = create<UIState>((set, get) => ({
   setSetupOpen: (open) => set({ setupOpen: open }),
   setStepsOpen: (open) => set({ stepsOpen: open }),
   setControlPanelOpen: (open) => set({ controlPanelOpen: open }),
+  toggleSteerHoldMode: () =>
+    set((s) => {
+      const next = !s.steerHoldMode
+      return { steerHoldMode: next }
+    }),
   setHeldSteer: (value, playAudio = true) => {
     input.heldSteer = value
     if (playAudio && get().soundEnabled) playSteerPresetSound()

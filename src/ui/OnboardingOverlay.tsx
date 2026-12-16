@@ -47,11 +47,11 @@ export function OnboardingOverlay() {
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">3</span>
-            <span>Steer with <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd> (hold <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Shift</kbd> for extra-fine edges), drag the wheel, or tap <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">1</kbd>–<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">7</kbd>.</span>
+            <span>Steer with <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd> (press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">F</kbd> to hold wheel angle on release), step exact <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">0.1</kbd> turns with <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">,</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">.</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Shift+A/D</kbd>, drag the wheel, or tap <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">1</kbd>–<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">7</kbd>.</span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">4</span>
-            <span>Drag any mirror, camera, or the instruction banner to place it anywhere (double-click to reset). Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">P</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Enter</kbd> when parked.</span>
+            <span>Drag any mirror, camera, or coaching banner to place it anywhere (or press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">G</kbd> / <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">✕</kbd> to hide the banner). Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">P</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Enter</kbd> when parked.</span>
           </li>
         </ol>
 

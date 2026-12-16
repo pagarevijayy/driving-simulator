@@ -139,6 +139,41 @@ try {
   await new Promise((r) => setTimeout(r, 150))
   console.log('Draggable mirrors and instruction panel verified.')
 
+  // Verify Hide/Show coaching banner without entering Exam mode (click ✕, then press KeyG).
+  await page.$eval('button[aria-label="Hide instruction banner"]', (b) => b.click())
+  await new Promise((r) => setTimeout(r, 150))
+  const bannerAfterHide = await page.$('[data-testid="instruction-panel"]')
+  if (bannerAfterHide) throw new Error('Coaching banner did not hide on close click.')
+  await page.keyboard.press('KeyG')
+  await new Promise((r) => setTimeout(r, 200))
+  const bannerAfterG = await page.$('[data-testid="instruction-panel"]')
+  if (!bannerAfterG) throw new Error('KeyG did not restore coaching banner.')
+  console.log('Coaching banner hide/show in Practice mode verified.')
+
+  // Verify Brake pedal is on the left of Throttle pedal.
+  const pedalOrder = await page.evaluate(() => {
+    const brake = document.querySelector('button[aria-label^="Brake:"]')?.getBoundingClientRect()
+    const throttle = document.querySelector('button[aria-label="Accelerate"]')?.getBoundingClientRect()
+    return { brakeLeft: brake?.left ?? 0, throttleLeft: throttle?.left ?? 0 }
+  })
+  if (!(pedalOrder.brakeLeft < pedalOrder.throttleLeft)) {
+    throw new Error(`Expected Brake left of Throttle: ${JSON.stringify(pedalOrder)}`)
+  }
+  console.log('Pedal order (Brake left, Throttle right) verified.')
+
+  // Verify browser Back returns from Simulator to Homepage and re-entry works.
+  await page.goBack()
+  await page.waitForFunction(() => (document.body.textContent || '').includes('Master tight spots'), { timeout: 10000 })
+  await clickButton(page, 'Start a practice drive')
+  await page.waitForSelector('canvas', { timeout: 15000 })
+  await new Promise((r) => setTimeout(r, 400))
+  await page.$eval('button[aria-label="Back to home"]', (b) => b.click())
+  await page.waitForFunction(() => (document.body.textContent || '').includes('Master tight spots'), { timeout: 10000 })
+  await clickButton(page, 'Start a practice drive')
+  await page.waitForSelector('canvas', { timeout: 15000 })
+  await new Promise((r) => setTimeout(r, 400))
+  console.log('Browser Back and Home button navigation verified.')
+
   // Verify W auto-shifts from P -> D in Parallel Parking and moves forward cleanly.
   const parkStart = await extractTelemetry(page)
   if (parkStart.gear !== 'P') throw new Error(`Expected initial gear P, got ${parkStart.gear}`)
@@ -232,6 +267,21 @@ try {
   }
   await new Promise((r) => setTimeout(r, 400))
   console.log('Fine slow-speed steering verified (tap angle:', tapSteerVal, 'deg).')
+
+  // Test holding steering at exact 0.2 turns via ',' (or ‹0.1 twice) while moving forward.
+  await page.keyboard.press('Comma')
+  await page.keyboard.press('Comma')
+  await new Promise((r) => setTimeout(r, 350))
+  await page.keyboard.down('KeyW')
+  await new Promise((r) => setTimeout(r, 450))
+  await page.keyboard.up('KeyW')
+  const heldTurnsText = await page.$eval('[role="slider"][aria-label="Steering wheel"]', (el) => el.getAttribute('aria-valuetext'))
+  if (!heldTurnsText || !heldTurnsText.includes('0.2 turns')) {
+    throw new Error(`Expected steering wheel held at 0.2 turns while moving, got ${heldTurnsText}`)
+  }
+  await page.keyboard.press('Digit4')
+  await new Promise((r) => setTimeout(r, 250))
+  console.log('0.2-turn steering hold while driving verified:', heldTurnsText)
 
   // Test steering preset key '7' (Full Right) and '4' (Center).
   await page.keyboard.press('Digit7')

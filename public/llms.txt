@@ -27,5 +27,6 @@
 - **3 Live In-Car Mirrors**: Horizontally mirrored Left & Right ORVMs (showing the player car's own flank) + Center Rearview IRVM.
 - **360° Top Minimap & Reverse Camera**: Overhead view plus auto-activating backup camera with dynamic steering guidelines and 6-zone ultrasonic proximity sensors.
 - **Draggable Cockpit Layout**: Drag and reposition mirrors, 360° minimap, reverse camera, and coaching instruction panels anywhere on screen.
-- **Fine Slow-Speed Steering**: Progressive keyboard steering prevents abrupt over-steering on short taps; hold Shift for extra-fine edge control, use 1–7 wheel presets, or drag the on-screen steering wheel.
+- **Fine Slow-Speed & Hold Steering**: Progressive keyboard steering prevents abrupt over-steering on short taps; press `F` (or click `Hold`) to keep any steering angle on release, use `,`/`.` or `Shift+A/D` (or `‹0.1` / `0.1›` wheel buttons) to step and hold exact `0.1`-turn increments (such as `0.2 turns`), use `1–7` presets, or drag the on-screen steering wheel. Real-car pedal layout (Brake on left, Throttle on right).
+- **Flexible Practice HUD**: Hide or show the center coaching instruction banner anytime with `G`, `✕`, or `💬 Guide` without entering Exam mode, and navigate smoothly between the simulator and homepage via `← Home` or browser Back.
 - **Watch Demo & Exam Mode**: Watch an automated zero-collision demonstration on any drill at 1× or 2× speed, then test yourself in Exam Mode (driver cockpit + 3 mirrors only, scored in centimeters).

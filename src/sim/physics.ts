@@ -150,6 +150,23 @@ export function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v))
 }
 
+/**
+ * Convert a desired steering wheel turn count (e.g. 0.2 turns = 72 deg)
+ * into the normalized input (-1..1) required after responseCurve shaping.
+ */
+export function steeringInputForTurns(turns: number, profile: VehicleProfile): number {
+  const maxWheelDeg = profile.maxSteeringAngleDeg * profile.steeringWheelRatio
+  if (maxWheelDeg <= 0) return 0
+  const fraction = clamp((turns * 360) / maxWheelDeg, -1, 1)
+  if (Math.abs(fraction) < 1e-4) return 0
+  return Math.sign(fraction) * Math.pow(Math.abs(fraction), 1 / STEERING_CONFIG.responseCurve)
+}
+
+/** Convert current road-wheel angle in degrees to steering-wheel turns. */
+export function steeringTurnsFromDeg(steeringDeg: number, profile: VehicleProfile): number {
+  return (steeringDeg * profile.steeringWheelRatio) / 360
+}
+
 export interface KeyboardSteerState {
   steer: number
   holdSec: number

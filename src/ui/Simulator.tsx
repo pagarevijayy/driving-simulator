@@ -14,6 +14,7 @@ import { loadAttempts, saveAttempt, type AttemptRecord } from '../drills/attempt
 import { getActiveVehicleProfile, type Gear } from '../sim/vehicle'
 import { formatSpeed } from '../sim/config'
 import { clampOffsetToViewport, computePipLayout, type PipRect } from '../sim/pipLayout'
+import { steeringInputForTurns, steeringTurnsFromDeg } from '../sim/physics'
 import { playPassSound } from '../sim/audio'
 import type { CoachingInstruction } from '../drills/DrivingDrill'
 import type { RoadLaneCount } from '../sim/road'
@@ -87,6 +88,7 @@ export default function Simulator({ onExit }: Props) {
   const setSetupOpen = useUI((s) => s.setSetupOpen)
   const setControlPanelOpen = useUI((s) => s.setControlPanelOpen)
   const setStepsOpen = useUI((s) => s.setStepsOpen)
+  const toggleAid = useUI((s) => s.toggleAid)
   const toggleSound = useUI((s) => s.toggleSound)
   void sceneRevision
 
@@ -408,15 +410,23 @@ export default function Simulator({ onExit }: Props) {
                 onClick={() => setMode(mode === 'practice' ? 'exam' : 'practice')}
                 className="rounded-lg bg-white/10 px-2.5 py-2 font-semibold capitalize hover:bg-white/15"
               >
-                Hints: {mode}
+                Mode: {mode}
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleAid('coachCalls')}
+                disabled={mode === 'exam'}
+                className="rounded-lg bg-white/10 px-2.5 py-2 font-semibold hover:bg-white/15 disabled:opacity-40"
+              >
+                {aids.coachCalls ? '💬 Guide: On' : '💬 Guide: Off'}
               </button>
               <button
                 type="button"
                 onClick={onExit}
                 aria-label="Back to home"
-                className="rounded-lg bg-white/10 px-2.5 py-2 font-semibold hover:bg-white/15"
+                className="col-span-2 rounded-lg bg-white/10 px-2.5 py-2 font-semibold hover:bg-white/15"
               >
-                ← Home
+                ← Back to Home
               </button>
             </div>
 
@@ -425,9 +435,10 @@ export default function Simulator({ onExit }: Props) {
               <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
                 <span><kbd className="font-mono text-white">W/↑</kbd> Drive &amp; Throttle</span>
                 <span><kbd className="font-mono text-white">S/Space</kbd> Brake</span>
-                <span><kbd className="font-mono text-white">A/D</kbd> Steer (<kbd className="font-mono text-white">Shift</kbd> fine)</span>
+                <span><kbd className="font-mono text-white">A/D</kbd> Steer (<kbd className="font-mono text-white">F</kbd> hold)</span>
+                <span><kbd className="font-mono text-white">, / .</kbd> ±0.1 turn hold</span>
                 <span><kbd className="font-mono text-white">1–7</kbd> Steering presets</span>
-                <span><kbd className="font-mono text-white">R / P</kbd> Reverse / Park</span>
+                <span><kbd className="font-mono text-white">G / R</kbd> Guide / Reverse</span>
                 <span><kbd className="font-mono text-white">C / T</kbd> Camera / Reset</span>
                 <span><kbd className="font-mono text-white">Drag</kbd> Look / Move mirrors</span>
               </div>
@@ -472,9 +483,26 @@ export default function Simulator({ onExit }: Props) {
               type="button"
               onClick={onExit}
               aria-label="Back to home"
-              className="hidden rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/90 hover:bg-white/20 sm:inline-flex"
+              title="Return to home page"
+              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1.5 text-[11px] font-semibold text-white/90 hover:bg-white/20 sm:px-2.5 sm:text-xs"
             >
-              ← Home
+              <span>←</span>
+              <span className="hidden sm:inline">Home</span>
+            </button>
+          )}
+          {mode === 'practice' && (
+            <button
+              type="button"
+              onClick={() => toggleAid('coachCalls')}
+              aria-pressed={aids.coachCalls}
+              title={aids.coachCalls ? 'Hide center coaching banner (G)' : 'Show center coaching banner (G)'}
+              className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
+                aids.coachCalls
+                  ? 'bg-white/10 text-white hover:bg-white/20'
+                  : 'border border-amber-400/40 bg-amber-400/15 text-amber-300 hover:bg-amber-400/25'
+              }`}
+            >
+              {aids.coachCalls ? '💬 Guide' : '💬 Guide Off'}
             </button>
           )}
           <button
@@ -891,13 +919,29 @@ function CoachingBanner({ topY, viewport }: { topY: number; viewport: { w: numbe
       >
         <span
           aria-hidden="true"
-          className={`absolute right-2 top-1.5 text-[10px] font-bold leading-none opacity-45 transition group-hover:opacity-95 ${
+          className={`absolute left-2 top-1.5 text-[10px] font-bold leading-none opacity-45 transition group-hover:opacity-95 ${
             isWarning ? 'text-white' : 'text-slate-900'
           }`}
         >
           ⋮⋮
         </span>
-        <div className="pr-4 text-xs font-bold leading-snug sm:text-sm">{instruction.what}</div>
+        <button
+          type="button"
+          aria-label="Hide instruction banner"
+          title="Hide coaching banner (G)"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            useUI.getState().toggleAid('coachCalls')
+            showToast('Coaching banner hidden — press G or click Guide to show')
+          }}
+          className={`absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none opacity-60 transition hover:opacity-100 ${
+            isWarning ? 'text-white hover:bg-white/20' : 'text-slate-900 hover:bg-black/10'
+          }`}
+        >
+          ✕
+        </button>
+        <div className="px-5 text-xs font-bold leading-snug sm:text-sm">{instruction.what}</div>
         {pinCue && (
           <div className="mx-auto mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300 sm:text-[11px]">
             <span className="h-2 w-2 shrink-0 rounded-full bg-yellow-400" />
@@ -917,6 +961,8 @@ function CoachingBanner({ topY, viewport }: { topY: number; viewport: { w: numbe
 function SteeringWheelControl({ showPresets }: { showPresets: boolean }) {
   const steeringDeg = useUI((s) => s.steeringDeg)
   const heldPreset = useUI((s) => s.heldSteerPreset)
+  const steerHoldMode = useUI((s) => s.steerHoldMode)
+  const toggleSteerHoldMode = useUI((s) => s.toggleSteerHoldMode)
   const setHeldSteer = useUI((s) => s.setHeldSteer)
   const drag = useRef<{ startX: number; startSteer: number } | null>(null)
   const profile = getActiveVehicleProfile()
@@ -926,23 +972,25 @@ function SteeringWheelControl({ showPresets }: { showPresets: boolean }) {
   const turns = Math.abs(wheelRotationDeg) / 360
 
   const steeringLabel =
-    turns < 0.06
+    turns < 0.03
       ? 'Center'
       : `${steeringFraction > 0 ? 'L' : 'R'} ${turns.toFixed(1)} turns`
 
   const updateFromPointer = (event: React.PointerEvent<SVGSVGElement>) => {
     if (!drag.current) return
     // Dragging right steers right (negative steering angle), dragging left steers left (+).
-    const dragSpan = event.shiftKey ? 220 : 155
+    const dragSpan = event.shiftKey ? 230 : 175
     const delta = -(event.clientX - drag.current.startX) / dragSpan
     const next = Math.max(-1, Math.min(1, drag.current.startSteer + delta))
-    setHeldSteer(Math.abs(next) < 0.025 ? null : next, false)
+    setHeldSteer(Math.abs(next) < 0.015 ? null : next, false)
   }
 
-  const nudgeSteer = (delta: number) => {
-    const base = input.heldSteer ?? steeringFraction
-    const next = Math.max(-1, Math.min(1, base + delta))
-    setHeldSteer(Math.abs(next) < 0.025 ? null : next, false)
+  const stepTurns = (deltaTurns: number) => {
+    const currentTurns = Math.round(steeringTurnsFromDeg(steeringDeg, profile) * 10) / 10
+    const maxTurns = (profile.maxSteeringAngleDeg * profile.steeringWheelRatio) / 360
+    const nextTurns = Math.max(-maxTurns, Math.min(maxTurns, Math.round((currentTurns + deltaTurns) * 10) / 10))
+    const nextInput = Math.abs(nextTurns) < 0.05 ? null : steeringInputForTurns(nextTurns, profile)
+    setHeldSteer(nextInput)
   }
 
   const endDrag = () => {
@@ -1032,28 +1080,50 @@ function SteeringWheelControl({ showPresets }: { showPresets: boolean }) {
             <path d="M90 22 L90 34" stroke="#facc15" strokeWidth="4.5" strokeLinecap="round" />
           </g>
         </svg>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            aria-label="Fine steer left"
-            title="Fine steer left (~2.5°)"
-            onClick={() => nudgeSteer(0.08)}
-            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/80 hover:bg-white/20 hover:text-white"
+            aria-label="Step steer left 0.1 turns"
+            title="Steer left +0.1 turns & hold (,)"
+            onClick={() => stepTurns(0.1)}
+            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/85 hover:bg-white/20 hover:text-white"
           >
-            ‹
+            ‹0.1
           </button>
-          <div className="min-w-[4.5rem] text-center text-[11px] font-bold text-amber-300">{steeringLabel}</div>
           <button
             type="button"
-            aria-label="Fine steer right"
-            title="Fine steer right (~2.5°)"
-            onClick={() => nudgeSteer(-0.08)}
-            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/80 hover:bg-white/20 hover:text-white"
+            onClick={() => setHeldSteer(null)}
+            title="Click to center steering wheel (4)"
+            className="min-w-[4.7rem] text-center text-[11px] font-bold text-amber-300 hover:underline"
           >
-            ›
+            {steeringLabel}
+          </button>
+          <button
+            type="button"
+            aria-label="Step steer right 0.1 turns"
+            title="Steer right +0.1 turns & hold (.)"
+            onClick={() => stepTurns(-0.1)}
+            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/85 hover:bg-white/20 hover:text-white"
+          >
+            0.1›
           </button>
         </div>
-        <div className="hidden text-[9px] text-white/55 sm:block">Drag or ‹ › for fine control · holds lock</div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[9px] text-white/55">
+          <button
+            type="button"
+            onClick={toggleSteerHoldMode}
+            aria-pressed={steerHoldMode}
+            title="When Hold is ON, A/D or Arrow keys keep the steering angle when released (F)"
+            className={`rounded px-1.5 py-0.5 font-semibold transition ${
+              steerHoldMode
+                ? 'bg-emerald-400 text-slate-950'
+                : 'bg-white/10 text-white/75 hover:bg-white/20'
+            }`}
+          >
+            {steerHoldMode ? '🔒 Hold ON' : 'Hold Off (F)'}
+          </button>
+          <span className="hidden sm:inline">· Drag or , / .</span>
+        </div>
       </div>
     </div>
   )
@@ -1082,30 +1152,7 @@ function PedalsAndShifter({
 
   return (
     <div className="pointer-events-auto flex items-end gap-1 rounded-2xl border border-white/15 bg-slate-950/95 p-1.5 shadow-xl backdrop-blur-md sm:gap-2 sm:p-2">
-      {/* Throttle Pedal */}
-      <button
-        type="button"
-        aria-label="Accelerate"
-        onPointerDown={(e) => {
-          e.preventDefault()
-          e.currentTarget.setPointerCapture(e.pointerId)
-          if (sim.vehicle.gear === 'P' && !useUI.getState().result) {
-            if (requestGearChange('D')) useUI.getState().showToast('Drive (D) engaged')
-          }
-          if (input.brakeLatched) setBrakeLatched(false)
-          input.touch.accelerator = 1
-        }}
-        onPointerUp={() => { input.touch.accelerator = 0 }}
-        onPointerCancel={() => { input.touch.accelerator = 0 }}
-        onLostPointerCapture={() => { input.touch.accelerator = 0 }}
-        className="flex h-16 w-10 touch-none flex-col items-center justify-between rounded-xl border border-white/20 bg-slate-900 px-1 py-1.5 text-white transition active:scale-95 active:border-emerald-400 active:bg-emerald-400/20 sm:h-24 sm:w-14 sm:py-2"
-      >
-        <span className="text-[9px] font-mono text-white/50">W</span>
-        <span className="h-5 w-4 rounded bg-gradient-to-b from-slate-500 to-slate-700 ring-1 ring-white/20 sm:h-7 sm:w-5" />
-        <span className="text-[9px] font-semibold sm:text-[10px]">Throttle</span>
-      </button>
-
-      {/* Brake Pedal (Hold OR Push-up/Click to Latch) */}
+      {/* Brake Pedal (Left — matches real car layout; hold OR push-up/click to latch) */}
       <button
         type="button"
         aria-label={brakeLatched ? 'Brake: Applied. Pull down or click to release' : 'Brake: Released. Push up or hold to brake'}
@@ -1147,6 +1194,29 @@ function PedalsAndShifter({
         <span className="text-[9px] font-mono opacity-60">{brakeLatched ? '▼' : '▲'}</span>
         <span className={`h-4 w-6 rounded ring-1 sm:h-5 sm:w-8 ${brakeLatched || brake ? 'bg-rose-500 ring-rose-300' : 'bg-slate-600 ring-white/20'}`} />
         <span className="text-[9px] font-semibold sm:text-[10px]">{brakeLatched ? 'Held' : 'Brake'}</span>
+      </button>
+
+      {/* Throttle Pedal (Right — matches real car layout) */}
+      <button
+        type="button"
+        aria-label="Accelerate"
+        onPointerDown={(e) => {
+          e.preventDefault()
+          e.currentTarget.setPointerCapture(e.pointerId)
+          if (sim.vehicle.gear === 'P' && !useUI.getState().result) {
+            if (requestGearChange('D')) useUI.getState().showToast('Drive (D) engaged')
+          }
+          if (input.brakeLatched) setBrakeLatched(false)
+          input.touch.accelerator = 1
+        }}
+        onPointerUp={() => { input.touch.accelerator = 0 }}
+        onPointerCancel={() => { input.touch.accelerator = 0 }}
+        onLostPointerCapture={() => { input.touch.accelerator = 0 }}
+        className="flex h-16 w-10 touch-none flex-col items-center justify-between rounded-xl border border-white/20 bg-slate-900 px-1 py-1.5 text-white transition active:scale-95 active:border-emerald-400 active:bg-emerald-400/20 sm:h-24 sm:w-14 sm:py-2"
+      >
+        <span className="text-[9px] font-mono text-white/50">W</span>
+        <span className="h-5 w-4 rounded bg-gradient-to-b from-slate-500 to-slate-700 ring-1 ring-white/20 sm:h-7 sm:w-5" />
+        <span className="text-[9px] font-semibold sm:text-[10px]">Throttle</span>
       </button>
 
       {/* PRD Console Shifter */}

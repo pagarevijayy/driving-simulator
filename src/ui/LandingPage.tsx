@@ -98,25 +98,25 @@ export default function LandingPage({ onStart }: Props) {
 
       <main>
         {/* Hero */}
-        <section className="mx-auto max-w-6xl px-5 pb-12 pt-8 sm:px-8 sm:pt-12">
-          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+        <section className="mx-auto max-w-6xl px-5 pb-14 pt-12 sm:px-8 sm:pb-20 sm:pt-16 lg:pt-20">
+          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-14">
             <div className="lg:col-span-7">
-              <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-white/80">
+              <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs text-white/80">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 Browser 3D Driving &amp; Parking Simulator · RHD &amp; LHD · No Sign-up
               </div>
-              <h1 className="text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl md:text-6xl">
+              <h1 className="text-4xl font-extrabold leading-[1.16] tracking-tight sm:text-5xl sm:leading-[1.15] md:text-6xl md:leading-[1.14]">
                 Master tight spots
-                <span className="block bg-gradient-to-r from-emerald-300 via-cyan-300 to-sky-400 bg-clip-text text-transparent">
+                <span className="mt-2 block bg-gradient-to-r from-emerald-300 via-cyan-300 to-sky-400 bg-clip-text text-transparent">
                   in one smooth go.
                 </span>
               </h1>
-              <p className="mt-5 max-w-xl text-base leading-relaxed text-white/75 sm:text-lg">
+              <p className="mt-6 max-w-xl text-base leading-7 text-white/75 sm:text-lg sm:leading-8">
                 Build real mirror judgement and spatial awareness before you drive on the road.
                 Practice parallel parking, 90° reverse bays, S-curves, hill starts, and tight-spot
                 exits with live side &amp; rearview mirrors, a 360° minimap, and precision steering.
               </p>
-              <div className="mt-7 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-4">
+              <div className="mt-8 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-4">
                 <button
                   type="button"
                   onClick={() => onStart()}
@@ -131,10 +131,10 @@ export default function LandingPage({ onStart }: Props) {
                   Browse 10 drills
                 </a>
               </div>
-              <p className="mt-3 text-xs text-white/55">
+              <p className="mt-4 text-xs leading-relaxed text-white/55">
                 Hatchback · Sedan · SUV · Normal / Hard / Tight (~20 cm) bays · Desktop keyboard or mobile touch
               </p>
-              <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <PromiseStat value="10" label="drills + free" />
                 <PromiseStat value="3" label="live mirrors" />
                 <PromiseStat value="4" label="camera views" />

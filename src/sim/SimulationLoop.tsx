@@ -258,6 +258,13 @@ export function SimulationLoop() {
         input.keyboardSteerHoldSec = 0
         input.keyboardSteerDir = 0
         effectiveSteer = input.touch.steer
+      } else if (rawDir === 0 && uiState.steerHoldMode && Math.abs(input.keyboardSteer) > 1e-4) {
+        const latched = Math.abs(input.keyboardSteer) < 0.025 ? null : input.keyboardSteer
+        input.keyboardSteer = 0
+        input.keyboardSteerHoldSec = 0
+        input.keyboardSteerDir = 0
+        uiState.setHeldSteer(latched, false)
+        effectiveSteer = latched ?? 0
       } else if (rawDir !== 0 || (input.heldSteer === null && Math.abs(input.keyboardSteer) > 1e-4)) {
         const shaped = stepKeyboardSteer(
           {
