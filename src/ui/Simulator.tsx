@@ -13,7 +13,7 @@ import { ManeuverDrills } from '../drills/ManeuverDrills'
 import { loadAttempts, saveAttempt, type AttemptRecord } from '../drills/attemptHistory'
 import { getActiveVehicleProfile, type Gear } from '../sim/vehicle'
 import { formatSpeed } from '../sim/config'
-import { computePipLayout } from '../sim/pipLayout'
+import { clampOffsetToViewport, computePipLayout, type PipRect } from '../sim/pipLayout'
 import { playPassSound } from '../sim/audio'
 import type { CoachingInstruction } from '../drills/DrivingDrill'
 import type { RoadLaneCount } from '../sim/road'
@@ -47,6 +47,9 @@ export default function Simulator({ onExit }: Props) {
   const mode = useUI((s) => s.mode)
   const units = useUI((s) => s.units)
   const aids = useUI((s) => s.aids)
+  const hudLayout = useUI((s) => s.hudLayout)
+  const setHudPanelOffset = useUI((s) => s.setHudPanelOffset)
+  const resetHudLayout = useUI((s) => s.resetHudLayout)
   const soundEnabled = useUI((s) => s.soundEnabled)
   const result = useUI((s) => s.result)
   const collisionCount = useUI((s) => s.collisionCount)
@@ -121,7 +124,7 @@ export default function Simulator({ onExit }: Props) {
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  const pipRects = useMemo(
+  const defaultPipRects = useMemo(
     () =>
       computePipLayout({
         width: viewport.w,
@@ -134,10 +137,25 @@ export default function Simulator({ onExit }: Props) {
     [viewport.w, viewport.h, camera, gear, mode, aids],
   )
 
+  const pipRects = useMemo(
+    () =>
+      computePipLayout({
+        width: viewport.w,
+        height: viewport.h,
+        camera,
+        gear,
+        mode,
+        aids,
+        offsets: hudLayout,
+      }),
+    [viewport.w, viewport.h, camera, gear, mode, aids, hudLayout],
+  )
+
+  const hasCustomLayout = Object.keys(hudLayout).length > 0
   const isMobile = viewport.w < 768
   const isDriver = camera === 'driver'
-  const leftPip = pipRects.find((r) => r.id === 'leftMirror')
-  const rightPip = pipRects.find((r) => r.id === 'rightMirror')
+  const leftPip = defaultPipRects.find((r) => r.id === 'leftMirror')
+  const rightPip = defaultPipRects.find((r) => r.id === 'rightMirror')
   const topCornerY = isDriver
     ? (isMobile ? (leftPip ? leftPip.y + leftPip.h + 6 : 74) : (leftPip ? leftPip.y + leftPip.h + 10 : 166))
     : 12
@@ -150,6 +168,31 @@ export default function Simulator({ onExit }: Props) {
     : isDriver
       ? 154
       : 58
+
+  const pipDrag = useRef<{
+    id: PipRect['id']
+    startX: number
+    startY: number
+    baseDx: number
+    baseDy: number
+    defaultX: number
+    defaultY: number
+    w: number
+    h: number
+    moved: boolean
+  } | null>(null)
+
+  const stepsPanelRef = useRef<HTMLDivElement | null>(null)
+  const stepsDrag = useRef<{
+    startX: number
+    startY: number
+    baseDx: number
+    baseDy: number
+    defaultX: number
+    defaultY: number
+    w: number
+    h: number
+  } | null>(null)
 
   const reversing = gear === 'R' || reverse
   const speedDisplay = formatSpeed(speedKmh, units)
@@ -170,19 +213,80 @@ export default function Simulator({ onExit }: Props) {
         <Scene />
       </div>
 
-      {/* Subtle PiP Frame Labels aligned with WebGL render targets */}
+      {/* Draggable PiP Frame Bezels & Labels synced with WebGL render targets */}
       <div className="pointer-events-none absolute inset-0 z-10">
-        {pipRects.map((rect) => (
-          <div
-            key={rect.id}
-            style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
-            className="absolute"
-          >
-            <span className="absolute bottom-1.5 left-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-white/90 backdrop-blur-sm">
-              {rect.label}
-            </span>
-          </div>
-        ))}
+        {pipRects.map((rect) => {
+          const def = defaultPipRects.find((d) => d.id === rect.id) ?? rect
+          const isMoved = Boolean(hudLayout[rect.id])
+          return (
+            <div
+              key={rect.id}
+              data-pip-id={rect.id}
+              role="region"
+              aria-label={`${rect.label} view — drag to reposition`}
+              title="Drag to move · Double-click to reset"
+              style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return
+                e.preventDefault()
+                e.stopPropagation()
+                e.currentTarget.setPointerCapture(e.pointerId)
+                pipDrag.current = {
+                  id: rect.id,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  baseDx: rect.x - def.x,
+                  baseDy: rect.y - def.y,
+                  defaultX: def.x,
+                  defaultY: def.y,
+                  w: rect.w,
+                  h: rect.h,
+                  moved: false,
+                }
+              }}
+              onPointerMove={(e) => {
+                const d = pipDrag.current
+                if (!d || d.id !== rect.id) return
+                const dx = d.baseDx + (e.clientX - d.startX)
+                const dy = d.baseDy + (e.clientY - d.startY)
+                if (Math.abs(e.clientX - d.startX) > 2 || Math.abs(e.clientY - d.startY) > 2) {
+                  d.moved = true
+                }
+                const clamped = clampOffsetToViewport(
+                  d.defaultX,
+                  d.defaultY,
+                  d.w,
+                  d.h,
+                  { dx, dy },
+                  viewport.w,
+                  viewport.h,
+                  isMobile ? 4 : 8,
+                )
+                setHudPanelOffset(rect.id, clamped)
+              }}
+              onPointerUp={() => { pipDrag.current = null }}
+              onPointerCancel={() => { pipDrag.current = null }}
+              onLostPointerCapture={() => { pipDrag.current = null }}
+              onDoubleClick={(e) => {
+                e.stopPropagation()
+                setHudPanelOffset(rect.id, null)
+                showToast(`${rect.label} position reset`)
+              }}
+              className={`group pointer-events-auto absolute cursor-grab touch-none rounded-[10px] transition-shadow active:cursor-grabbing ${
+                isMoved
+                  ? 'ring-1 ring-emerald-400/55 hover:ring-2 hover:ring-emerald-400'
+                  : 'hover:ring-2 hover:ring-white/50'
+              }`}
+            >
+              <span className="pointer-events-none absolute bottom-1.5 left-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-white/90 backdrop-blur-sm">
+                {rect.label}
+              </span>
+              <span className="pointer-events-none absolute right-1.5 top-1.5 rounded bg-black/55 px-1 py-0.5 text-[9px] font-bold leading-none text-white/60 opacity-45 backdrop-blur-sm transition group-hover:text-emerald-300 group-hover:opacity-100">
+                ⋮⋮
+              </span>
+            </div>
+          )
+        })}
       </div>
 
       {/* Top-Left Control Panel Pill + Quick Selectors */}
@@ -321,12 +425,24 @@ export default function Simulator({ onExit }: Props) {
               <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
                 <span><kbd className="font-mono text-white">W/↑</kbd> Drive &amp; Throttle</span>
                 <span><kbd className="font-mono text-white">S/Space</kbd> Brake</span>
-                <span><kbd className="font-mono text-white">A/D</kbd> Steer</span>
+                <span><kbd className="font-mono text-white">A/D</kbd> Steer (<kbd className="font-mono text-white">Shift</kbd> fine)</span>
                 <span><kbd className="font-mono text-white">1–7</kbd> Steering presets</span>
                 <span><kbd className="font-mono text-white">R / P</kbd> Reverse / Park</span>
                 <span><kbd className="font-mono text-white">C / T</kbd> Camera / Reset</span>
-                <span><kbd className="font-mono text-white">Drag</kbd> Look around (1P)</span>
+                <span><kbd className="font-mono text-white">Drag</kbd> Look / Move mirrors</span>
               </div>
+              {hasCustomLayout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetHudLayout()
+                    showToast('Mirrors & panel layout reset')
+                  }}
+                  className="mt-2 w-full rounded-lg border border-emerald-400/35 bg-emerald-400/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-400/25"
+                >
+                  ↺ Reset Mirrors &amp; Panel Layout
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -338,6 +454,19 @@ export default function Simulator({ onExit }: Props) {
         className="pointer-events-auto absolute z-30 flex flex-col items-end gap-2"
       >
         <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-slate-950/95 p-1 shadow-xl backdrop-blur-md sm:gap-1.5">
+          {hasCustomLayout && (
+            <button
+              type="button"
+              onClick={() => {
+                resetHudLayout()
+                showToast('Mirrors & panel layout reset')
+              }}
+              title="Restore default mirror & instruction positions"
+              className="rounded-lg border border-emerald-400/35 bg-emerald-400/15 px-2 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-400/25 sm:text-xs"
+            >
+              ↺ <span className="hidden sm:inline">Layout</span>
+            </button>
+          )}
           {!controlPanelOpen && (
             <button
               type="button"
@@ -370,26 +499,89 @@ export default function Simulator({ onExit }: Props) {
         </div>
 
         {stepsOpen && steps.length > 0 && mode === 'practice' && (
-          <ol className="w-72 space-y-1.5 rounded-xl border border-white/20 bg-slate-950/95 p-3 text-xs text-white shadow-2xl backdrop-blur-md sm:w-80">
-            {steps.map((text, idx) => {
-              const active = idx === stepIndex
-              const done = idx < stepIndex
-              return (
-                <li
-                  key={idx}
-                  className={`rounded-lg px-2.5 py-1.5 leading-snug ${
-                    active
-                      ? 'bg-amber-400 font-semibold text-slate-950'
-                      : done
-                        ? 'bg-emerald-500/20 text-emerald-200 line-through'
-                        : 'bg-white/10 text-white/90'
-                  }`}
+          <div
+            ref={stepsPanelRef}
+            style={{
+              transform: `translate(${hudLayout.stepsPanel?.dx ?? 0}px, ${hudLayout.stepsPanel?.dy ?? 0}px)`,
+            }}
+            className="w-72 rounded-xl border border-white/20 bg-slate-950/95 p-3 text-xs text-white shadow-2xl backdrop-blur-md sm:w-80"
+          >
+            <div
+              onPointerDown={(e) => {
+                if (e.button !== 0 || !stepsPanelRef.current) return
+                e.preventDefault()
+                e.stopPropagation()
+                e.currentTarget.setPointerCapture(e.pointerId)
+                const box = stepsPanelRef.current.getBoundingClientRect()
+                const curDx = hudLayout.stepsPanel?.dx ?? 0
+                const curDy = hudLayout.stepsPanel?.dy ?? 0
+                stepsDrag.current = {
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  baseDx: curDx,
+                  baseDy: curDy,
+                  defaultX: box.left - curDx,
+                  defaultY: box.top - curDy,
+                  w: box.width,
+                  h: box.height,
+                }
+              }}
+              onPointerMove={(e) => {
+                const d = stepsDrag.current
+                if (!d) return
+                const clamped = clampOffsetToViewport(
+                  d.defaultX,
+                  d.defaultY,
+                  d.w,
+                  d.h,
+                  {
+                    dx: d.baseDx + (e.clientX - d.startX),
+                    dy: d.baseDy + (e.clientY - d.startY),
+                  },
+                  viewport.w,
+                  viewport.h,
+                )
+                setHudPanelOffset('stepsPanel', clamped)
+              }}
+              onPointerUp={() => { stepsDrag.current = null }}
+              onPointerCancel={() => { stepsDrag.current = null }}
+              onDoubleClick={() => setHudPanelOffset('stepsPanel', null)}
+              title="Drag to move steps · Double-click to reset"
+              className="mb-2 flex cursor-grab touch-none items-center justify-between border-b border-white/10 pb-1.5 text-[11px] font-semibold text-white/70 active:cursor-grabbing"
+            >
+              <span>⋮⋮ Drill Steps</span>
+              {hudLayout.stepsPanel && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => setHudPanelOffset('stepsPanel', null)}
+                  className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-white/20"
                 >
-                  {idx + 1}. {text}
-                </li>
-              )
-            })}
-          </ol>
+                  Reset
+                </button>
+              )}
+            </div>
+            <ol className="space-y-1.5">
+              {steps.map((text, idx) => {
+                const active = idx === stepIndex
+                const done = idx < stepIndex
+                return (
+                  <li
+                    key={idx}
+                    className={`rounded-lg px-2.5 py-1.5 leading-snug ${
+                      active
+                        ? 'bg-amber-400 font-semibold text-slate-950'
+                        : done
+                          ? 'bg-emerald-500/20 text-emerald-200 line-through'
+                          : 'bg-white/10 text-white/90'
+                    }`}
+                  >
+                    {idx + 1}. {text}
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
         )}
       </div>
 
@@ -447,8 +639,8 @@ export default function Simulator({ onExit }: Props) {
       </div>
       )}
 
-      {/* Top-Center Coaching Banner */}
-      <CoachingBanner topY={bannerTopY} />
+      {/* Top-Center Draggable Instruction / Coaching Banner */}
+      <CoachingBanner topY={bannerTopY} viewport={viewport} />
 
       {/* Bottom-Left Speed & Ultrasonic Proximity Radar */}
       <div className="pointer-events-none absolute bottom-3 left-3 z-20 hidden items-end gap-2.5 sm:flex sm:bottom-4 sm:left-4">
@@ -601,13 +793,27 @@ function UltrasonicRadar({
   )
 }
 
-function CoachingBanner({ topY }: { topY: number }) {
+function CoachingBanner({ topY, viewport }: { topY: number; viewport: { w: number; h: number } }) {
   const [instruction, setInstruction] = useState<CoachingInstruction | null>(null)
   const mode = useUI((s) => s.mode)
   const coachCalls = useUI((s) => s.aids.coachCalls)
   const guideLines = useUI((s) => s.aids.guideLines)
   const stepIndex = useUI((s) => s.stepIndex)
   const revision = useUI((s) => s.sceneRevision)
+  const offset = useUI((s) => s.hudLayout.instructionPanel)
+  const setHudPanelOffset = useUI((s) => s.setHudPanelOffset)
+  const showToast = useUI((s) => s.showToast)
+  const bannerRef = useRef<HTMLDivElement | null>(null)
+  const drag = useRef<{
+    startX: number
+    startY: number
+    baseDx: number
+    baseDy: number
+    defaultX: number
+    defaultY: number
+    w: number
+    h: number
+  } | null>(null)
 
   useEffect(() => {
     const check = () => setInstruction(getActiveDrill().getCoaching(sim.vehicle))
@@ -620,20 +826,78 @@ function CoachingBanner({ topY }: { topY: number }) {
   const isWarning = Boolean(instruction.warning)
   const activePin = sim.referencePoints[Math.min(stepIndex, Math.max(0, sim.referencePoints.length - 1))]
   const pinCue = !isWarning && guideLines && activePin && activePin.pin !== false ? activePin.cue : undefined
+  const dx = offset?.dx ?? 0
+  const dy = offset?.dy ?? 0
 
   return (
     <div
-      style={{ top: topY }}
-      className="pointer-events-none absolute left-1/2 z-20 w-[calc(100%-1rem)] max-w-lg -translate-x-1/2 px-1"
+      ref={bannerRef}
+      data-testid="instruction-panel"
+      title="Drag to move instruction panel · Double-click to reset"
+      style={{
+        top: topY,
+        transform: `translate(calc(-50% + ${dx}px), ${dy}px)`,
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !bannerRef.current) return
+        e.preventDefault()
+        e.stopPropagation()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        const box = bannerRef.current.getBoundingClientRect()
+        drag.current = {
+          startX: e.clientX,
+          startY: e.clientY,
+          baseDx: dx,
+          baseDy: dy,
+          defaultX: box.left - dx,
+          defaultY: box.top - dy,
+          w: box.width,
+          h: box.height,
+        }
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current
+        if (!d) return
+        const clamped = clampOffsetToViewport(
+          d.defaultX,
+          d.defaultY,
+          d.w,
+          d.h,
+          {
+            dx: d.baseDx + (e.clientX - d.startX),
+            dy: d.baseDy + (e.clientY - d.startY),
+          },
+          viewport.w,
+          viewport.h,
+        )
+        setHudPanelOffset('instructionPanel', clamped)
+      }}
+      onPointerUp={() => { drag.current = null }}
+      onPointerCancel={() => { drag.current = null }}
+      onLostPointerCapture={() => { drag.current = null }}
+      onDoubleClick={(e) => {
+        e.stopPropagation()
+        setHudPanelOffset('instructionPanel', null)
+        showToast('Instruction panel position reset')
+      }}
+      className="group pointer-events-auto absolute left-1/2 z-20 w-[calc(100%-1rem)] max-w-lg cursor-grab touch-none px-1 active:cursor-grabbing"
     >
       <div
-        className={`rounded-xl px-4 py-2.5 text-center shadow-xl ${
+        className={`relative rounded-xl px-4 py-2.5 text-center shadow-xl ${
           isWarning
             ? 'border border-rose-300/60 bg-rose-500 text-white'
             : 'bg-amber-400 text-slate-950'
         }`}
       >
-        <div className="text-xs font-bold leading-snug sm:text-sm">{instruction.what}</div>
+        <span
+          aria-hidden="true"
+          className={`absolute right-2 top-1.5 text-[10px] font-bold leading-none opacity-45 transition group-hover:opacity-95 ${
+            isWarning ? 'text-white' : 'text-slate-900'
+          }`}
+        >
+          ⋮⋮
+        </span>
+        <div className="pr-4 text-xs font-bold leading-snug sm:text-sm">{instruction.what}</div>
         {pinCue && (
           <div className="mx-auto mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300 sm:text-[11px]">
             <span className="h-2 w-2 shrink-0 rounded-full bg-yellow-400" />
@@ -669,9 +933,16 @@ function SteeringWheelControl({ showPresets }: { showPresets: boolean }) {
   const updateFromPointer = (event: React.PointerEvent<SVGSVGElement>) => {
     if (!drag.current) return
     // Dragging right steers right (negative steering angle), dragging left steers left (+).
-    const delta = -(event.clientX - drag.current.startX) / 115
+    const dragSpan = event.shiftKey ? 220 : 155
+    const delta = -(event.clientX - drag.current.startX) / dragSpan
     const next = Math.max(-1, Math.min(1, drag.current.startSteer + delta))
-    setHeldSteer(Math.abs(next) < 0.04 ? null : next, false)
+    setHeldSteer(Math.abs(next) < 0.025 ? null : next, false)
+  }
+
+  const nudgeSteer = (delta: number) => {
+    const base = input.heldSteer ?? steeringFraction
+    const next = Math.max(-1, Math.min(1, base + delta))
+    setHeldSteer(Math.abs(next) < 0.025 ? null : next, false)
   }
 
   const endDrag = () => {
@@ -761,8 +1032,28 @@ function SteeringWheelControl({ showPresets }: { showPresets: boolean }) {
             <path d="M90 22 L90 34" stroke="#facc15" strokeWidth="4.5" strokeLinecap="round" />
           </g>
         </svg>
-        <div className="text-[11px] font-bold text-amber-300">{steeringLabel}</div>
-        <div className="hidden text-[9px] text-white/55 sm:block">Drag to steer · holds lock</div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="Fine steer left"
+            title="Fine steer left (~2.5°)"
+            onClick={() => nudgeSteer(0.08)}
+            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/80 hover:bg-white/20 hover:text-white"
+          >
+            ‹
+          </button>
+          <div className="min-w-[4.5rem] text-center text-[11px] font-bold text-amber-300">{steeringLabel}</div>
+          <button
+            type="button"
+            aria-label="Fine steer right"
+            title="Fine steer right (~2.5°)"
+            onClick={() => nudgeSteer(-0.08)}
+            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/80 hover:bg-white/20 hover:text-white"
+          >
+            ›
+          </button>
+        </div>
+        <div className="hidden text-[9px] text-white/55 sm:block">Drag or ‹ › for fine control · holds lock</div>
       </div>
     </div>
   )

@@ -47,11 +47,11 @@ export function OnboardingOverlay() {
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">3</span>
-            <span>Steer with <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd> (or arrows), drag the wheel (holds lock), or tap <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">1</kbd>–<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">7</kbd> for exact turns.</span>
+            <span>Steer with <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd> (hold <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Shift</kbd> for extra-fine edges), drag the wheel, or tap <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">1</kbd>–<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">7</kbd>.</span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">4</span>
-            <span>Drag the windshield in 1st-person view to look left/right. Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">P</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Enter</kbd> when parked, or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">T</kbd> to reset.</span>
+            <span>Drag any mirror, camera, or the instruction banner to place it anywhere (double-click to reset). Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">P</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Enter</kbd> when parked.</span>
           </li>
         </ol>
 

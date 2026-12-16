@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { stepVehicle, type DriveInput } from './physics'
+import { stepKeyboardSteer, stepVehicle, type DriveInput } from './physics'
 import { computeCollisions } from './collision'
 import { freeDriveObstaclesAt } from './obstacles'
 import { getActiveVehicleProfile } from './vehicle'
@@ -251,11 +251,35 @@ export function SimulationLoop() {
       }
       const rawBrake = Math.max(input.brake, input.touch.brake, input.brakeLatched ? 1 : 0)
 
-      const keyOrTouchSteer = input.steer + input.touch.steer
-      const effectiveSteer =
-        Math.abs(keyOrTouchSteer) > 0.01
-          ? keyOrTouchSteer
-          : (input.heldSteer ?? 0)
+      const rawDir = (input.steer > 0.01 ? 1 : input.steer < -0.01 ? -1 : 0) as -1 | 0 | 1
+      let effectiveSteer = 0
+      if (Math.abs(input.touch.steer) > 0.01) {
+        input.keyboardSteer = 0
+        input.keyboardSteerHoldSec = 0
+        input.keyboardSteerDir = 0
+        effectiveSteer = input.touch.steer
+      } else if (rawDir !== 0 || (input.heldSteer === null && Math.abs(input.keyboardSteer) > 1e-4)) {
+        const shaped = stepKeyboardSteer(
+          {
+            steer: input.keyboardSteer,
+            holdSec: input.keyboardSteerHoldSec,
+            dir: input.keyboardSteerDir,
+          },
+          rawDir,
+          v.velocity,
+          input.precisionSteer,
+          clampedDt,
+        )
+        input.keyboardSteer = shaped.steer
+        input.keyboardSteerHoldSec = shaped.holdSec
+        input.keyboardSteerDir = shaped.dir
+        effectiveSteer = shaped.steer
+      } else {
+        input.keyboardSteer = 0
+        input.keyboardSteerHoldSec = 0
+        input.keyboardSteerDir = 0
+        effectiveSteer = input.heldSteer ?? 0
+      }
 
       activeSensorDist = advancePhysicsFrame(
         {

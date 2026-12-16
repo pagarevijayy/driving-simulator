@@ -5,8 +5,18 @@ import type { CameraId } from './store'
 import type { AidsConfig } from './config'
 import type { Gear } from './vehicle'
 
+export type PipId = 'leftMirror' | 'centerMirror' | 'rightMirror' | 'topMinimap' | 'reverseCam'
+export type MovablePanelId = PipId | 'instructionPanel' | 'stepsPanel'
+
+export interface PanelOffset {
+  dx: number
+  dy: number
+}
+
+export type HudLayoutOffsets = Partial<Record<MovablePanelId, PanelOffset>>
+
 export interface PipRect {
-  id: 'leftMirror' | 'centerMirror' | 'rightMirror' | 'topMinimap' | 'reverseCam'
+  id: PipId
   label: string
   x: number
   y: number
@@ -22,6 +32,33 @@ export interface PipLayoutInput {
   gear: Gear
   mode: 'practice' | 'exam'
   aids: AidsConfig
+  offsets?: HudLayoutOffsets
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v))
+}
+
+export function clampOffsetToViewport(
+  defaultX: number,
+  defaultY: number,
+  panelW: number,
+  panelH: number,
+  offset: PanelOffset,
+  viewportW: number,
+  viewportH: number,
+  margin = 8,
+): PanelOffset {
+  const minX = margin
+  const maxX = Math.max(margin, viewportW - panelW - margin)
+  const minY = margin
+  const maxY = Math.max(margin, viewportH - panelH - margin)
+  const clampedX = clamp(defaultX + offset.dx, minX, maxX)
+  const clampedY = clamp(defaultY + offset.dy, minY, maxY)
+  return {
+    dx: Math.round(clampedX - defaultX),
+    dy: Math.round(clampedY - defaultY),
+  }
 }
 
 export function computePipLayout({
@@ -31,6 +68,7 @@ export function computePipLayout({
   gear,
   mode,
   aids,
+  offsets,
 }: PipLayoutInput): PipRect[] {
   const rects: PipRect[] = []
   const isDriver = camera === 'driver'
@@ -110,6 +148,17 @@ export function computePipLayout({
         h: rh,
         mirrored: false,
       })
+    }
+  }
+
+  if (offsets) {
+    const margin = isMobile ? 4 : 8
+    for (const rect of rects) {
+      const off = offsets[rect.id]
+      if (!off) continue
+      const clamped = clampOffsetToViewport(rect.x, rect.y, rect.w, rect.h, off, width, height, margin)
+      rect.x = Math.round(rect.x + clamped.dx)
+      rect.y = Math.round(rect.y + clamped.dy)
     }
   }
 

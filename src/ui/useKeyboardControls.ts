@@ -18,6 +18,8 @@ export function useKeyboardControls(onFinish?: () => void): void {
         return
       }
 
+      input.precisionSteer = e.shiftKey
+
       const code = e.code
       const handled = [
         'KeyW', 'KeyA', 'KeyS', 'KeyD',
@@ -125,9 +127,12 @@ export function useKeyboardControls(onFinish?: () => void): void {
         }
       }
 
-      // Keyboard A/D clears held steering preset so wheel centers naturally on release.
+      // Keyboard A/D clears held steering preset so wheel centers naturally on release,
+      // seeding the progressive steer state from the current wheel fraction for smooth handoff.
       if (code === 'KeyA' || code === 'ArrowLeft' || code === 'KeyD' || code === 'ArrowRight') {
         if (input.heldSteer !== null) {
+          input.keyboardSteer = input.heldSteer
+          input.keyboardSteerHoldSec = 0
           ui.setHeldSteer(null, false)
         }
       }
@@ -138,6 +143,7 @@ export function useKeyboardControls(onFinish?: () => void): void {
 
     const up = (e: KeyboardEvent) => {
       input.keys.delete(e.code)
+      input.precisionSteer = e.shiftKey
       recomputeAnalog()
     }
 
@@ -146,6 +152,10 @@ export function useKeyboardControls(onFinish?: () => void): void {
       input.accelerator = 0
       input.brake = 0
       input.steer = 0
+      input.precisionSteer = false
+      input.keyboardSteer = 0
+      input.keyboardSteerHoldSec = 0
+      input.keyboardSteerDir = 0
       input.touch.accelerator = 0
       input.touch.brake = 0
       input.touch.steer = 0

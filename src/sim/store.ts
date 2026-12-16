@@ -28,6 +28,7 @@ import type { Obstacle } from './obstacles'
 import type { UltrasonicZones } from './collision'
 import type { DrivingResult } from '../drills/DrivingDrill'
 import type { RoadLaneCount } from './road'
+import type { HudLayoutOffsets, MovablePanelId, PanelOffset } from './pipLayout'
 import { playGearShiftSound, playSteerPresetSound } from './audio'
 
 const DEFAULT_SENSORS: UltrasonicZones = {
@@ -162,6 +163,22 @@ function saveAids(aids: AidsConfig): void {
   } catch {}
 }
 
+function loadSavedHudLayout(): HudLayoutOffsets {
+  try {
+    const raw = localStorage.getItem('pp_hud_layout_v1')
+    if (!raw) return {}
+    return JSON.parse(raw) as HudLayoutOffsets
+  } catch {
+    return {}
+  }
+}
+
+function saveHudLayout(layout: HudLayoutOffsets): void {
+  try {
+    localStorage.setItem('pp_hud_layout_v1', JSON.stringify(layout))
+  } catch {}
+}
+
 interface UIState {
   speedKmh: number
   steeringDeg: number
@@ -179,6 +196,7 @@ interface UIState {
   units: UnitSystem
   trafficSide: TrafficSide
   aids: AidsConfig
+  hudLayout: HudLayoutOffsets
   soundEnabled: boolean
   setupOpen: boolean
   stepsOpen: boolean
@@ -222,6 +240,8 @@ interface UIState {
   setUnits: (u: UnitSystem) => void
   setTrafficSide: (side: TrafficSide) => void
   toggleAid: (key: keyof AidsConfig) => void
+  setHudPanelOffset: (id: MovablePanelId, offset: PanelOffset | null) => void
+  resetHudLayout: () => void
   toggleSound: () => void
   setSetupOpen: (open: boolean) => void
   setStepsOpen: (open: boolean) => void
@@ -260,6 +280,7 @@ export const useUI = create<UIState>((set, get) => ({
   units: 'METRIC',
   trafficSide: 'LEFT',
   aids: loadSavedAids(),
+  hudLayout: loadSavedHudLayout(),
   soundEnabled: true,
   setupOpen: false,
   stepsOpen: false,
@@ -358,6 +379,21 @@ export const useUI = create<UIState>((set, get) => ({
       saveAids(next)
       return { aids: next }
     }),
+  setHudPanelOffset: (id, offset) =>
+    set((s) => {
+      const next: HudLayoutOffsets = { ...s.hudLayout }
+      if (offset === null) {
+        delete next[id]
+      } else {
+        next[id] = offset
+      }
+      saveHudLayout(next)
+      return { hudLayout: next }
+    }),
+  resetHudLayout: () => {
+    saveHudLayout({})
+    set({ hudLayout: {} })
+  },
   toggleSound: () => set((s) => ({ soundEnabled: !s.soundEnabled })),
   setSetupOpen: (open) => set({ setupOpen: open }),
   setStepsOpen: (open) => set({ stepsOpen: open }),
@@ -409,6 +445,10 @@ export const input = {
   brake: 0,
   brakeLatched: false,
   steer: 0,
+  precisionSteer: false,
+  keyboardSteer: 0,
+  keyboardSteerHoldSec: 0,
+  keyboardSteerDir: 0 as -1 | 0 | 1,
   heldSteer: null as number | null,
   touch: { accelerator: 0, brake: 0, steer: 0 },
   keys: new Set<string>(),
@@ -488,6 +528,10 @@ export function resetSim(
   input.brake = 0
   input.brakeLatched = opts.brakeLatched ?? false
   input.steer = 0
+  input.precisionSteer = false
+  input.keyboardSteer = 0
+  input.keyboardSteerHoldSec = 0
+  input.keyboardSteerDir = 0
   input.heldSteer = null
   input.touch.accelerator = 0
   input.touch.brake = 0

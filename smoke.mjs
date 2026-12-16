@@ -75,12 +75,19 @@ try {
   await page.goto(URL, { waitUntil: 'networkidle2', timeout: 30000 })
   await page.waitForSelector('#root', { timeout: 10000 })
 
-  // Wait for the landing page hero to render.
+  // Wait for the landing page hero, drills grid, and FAQ to render.
   await page.waitForFunction(
-    () => document.body.innerText.includes('Master tight spots'),
+    () => {
+      const text = (document.body.textContent || '').toLowerCase()
+      return (
+        text.includes('master tight spots') &&
+        text.includes('parallel parking') &&
+        text.includes('frequently asked questions')
+      )
+    },
     { timeout: 10000 },
   )
-  console.log('Landing page loaded.')
+  console.log('Landing page loaded with drills & FAQ.')
 
   // Click "Start a practice drive" to enter the simulator.
   await clickButton(page, 'Start a practice drive')
@@ -93,6 +100,44 @@ try {
   await clickButton(page, 'Got it')
   await new Promise((r) => setTimeout(r, 300))
   console.log('Onboarding dismissed.')
+
+  // Test draggable mirror (leftMirror) and draggable instruction panel while on Parallel Parking.
+  const leftMirrorBox0 = await page.$eval('[data-pip-id="leftMirror"]', (el) => {
+    const r = el.getBoundingClientRect()
+    return { x: r.left, y: r.top, w: r.width, h: r.height }
+  })
+  await page.mouse.move(leftMirrorBox0.x + leftMirrorBox0.w / 2, leftMirrorBox0.y + leftMirrorBox0.h / 2)
+  await page.mouse.down()
+  await page.mouse.move(leftMirrorBox0.x + leftMirrorBox0.w / 2 + 80, leftMirrorBox0.y + leftMirrorBox0.h / 2 + 60, { steps: 5 })
+  await page.mouse.up()
+  await new Promise((r) => setTimeout(r, 150))
+  const leftMirrorBox1 = await page.$eval('[data-pip-id="leftMirror"]', (el) => {
+    const r = el.getBoundingClientRect()
+    return { x: r.left, y: r.top }
+  })
+  if (leftMirrorBox1.x <= leftMirrorBox0.x + 30 || leftMirrorBox1.y <= leftMirrorBox0.y + 20) {
+    throw new Error(`Left mirror did not move on drag: ${JSON.stringify({ leftMirrorBox0, leftMirrorBox1 })}`)
+  }
+
+  const instrBox0 = await page.$eval('[data-testid="instruction-panel"]', (el) => {
+    const r = el.getBoundingClientRect()
+    return { x: r.left, y: r.top, w: r.width, h: r.height }
+  })
+  await page.mouse.move(instrBox0.x + instrBox0.w / 2, instrBox0.y + instrBox0.h / 2)
+  await page.mouse.down()
+  await page.mouse.move(instrBox0.x + instrBox0.w / 2 - 90, instrBox0.y + instrBox0.h / 2 + 70, { steps: 5 })
+  await page.mouse.up()
+  await new Promise((r) => setTimeout(r, 150))
+  const instrBox1 = await page.$eval('[data-testid="instruction-panel"]', (el) => {
+    const r = el.getBoundingClientRect()
+    return { x: r.left, y: r.top }
+  })
+  if (instrBox1.x >= instrBox0.x - 30 || instrBox1.y <= instrBox0.y + 20) {
+    throw new Error(`Instruction panel did not move on drag: ${JSON.stringify({ instrBox0, instrBox1 })}`)
+  }
+  await clickButton(page, 'Layout')
+  await new Promise((r) => setTimeout(r, 150))
+  console.log('Draggable mirrors and instruction panel verified.')
 
   // Verify W auto-shifts from P -> D in Parallel Parking and moves forward cleanly.
   const parkStart = await extractTelemetry(page)
@@ -176,6 +221,17 @@ try {
   if (afterReset.gear !== 'D' || Math.abs(afterReset.speed) > 0.6) {
     throw new Error(`T did not reset Free Drive: ${JSON.stringify(afterReset)}`)
   }
+
+  // Test progressive fine slow-speed steering (brief hold turns gently, not slamming full lock).
+  await page.keyboard.down('KeyA')
+  await new Promise((r) => setTimeout(r, 320))
+  const tapSteerVal = Number(await page.$eval('[role="slider"][aria-label="Steering wheel"]', (el) => el.getAttribute('aria-valuenow')))
+  await page.keyboard.up('KeyA')
+  if (tapSteerVal <= 0 || tapSteerVal > 10) {
+    throw new Error(`Brief KeyA hold should give fine gentle steering (1..10 deg), got ${tapSteerVal}`)
+  }
+  await new Promise((r) => setTimeout(r, 400))
+  console.log('Fine slow-speed steering verified (tap angle:', tapSteerVal, 'deg).')
 
   // Test steering preset key '7' (Full Right) and '4' (Center).
   await page.keyboard.press('Digit7')

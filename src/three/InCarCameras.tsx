@@ -139,6 +139,7 @@ export function InCarCameras() {
       gear: ui.gear,
       mode: ui.mode,
       aids: ui.aids,
+      offsets: ui.hudLayout,
     })
 
     const playerVehicle = scene.getObjectByName('player-vehicle')

@@ -146,6 +146,65 @@ function applyRolling(v: number, decel: number, dt: number): number {
   return v
 }
 
-function clamp(v: number, lo: number, hi: number): number {
+export function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v))
+}
+
+export interface KeyboardSteerState {
+  steer: number
+  holdSec: number
+  dir: -1 | 0 | 1
+}
+
+/**
+ * Progressive, speed-aware keyboard steering shaper.
+ * Gives fine micro-adjustments on short taps and at slow parking speeds while
+ * still reaching full steering lock smoothly when held.
+ */
+export function stepKeyboardSteer(
+  prev: KeyboardSteerState,
+  rawDir: -1 | 0 | 1,
+  speedMps: number,
+  precision: boolean,
+  dt: number,
+): KeyboardSteerState {
+  if (dt <= 0) return prev
+  const absSpeed = Math.abs(speedMps)
+  const slowBlend = clamp((6.0 - absSpeed) / 3.8, 0, 1)
+
+  if (rawDir === 0) {
+    const returnRate = 1.25 + (1 - slowBlend) * 0.9
+    const maxStep = returnRate * dt
+    const nextSteer = Math.abs(prev.steer) <= maxStep ? 0 : prev.steer - Math.sign(prev.steer) * maxStep
+    return { steer: nextSteer, holdSec: 0, dir: 0 }
+  }
+
+  const holdSec = rawDir === prev.dir ? prev.holdSec + dt : dt
+  let rate: number
+  let maxCap = 1
+
+  if (precision) {
+    rate = 0.35
+    maxCap = 0.35
+  } else {
+    const slowRate =
+      holdSec < 0.25
+        ? 0.55
+        : holdSec < 0.65
+          ? 0.55 + ((holdSec - 0.25) / 0.4) * 0.55
+          : 1.35
+    const cruiseRate = holdSec < 0.18 ? 0.78 : 1.55
+    rate = cruiseRate + (slowRate - cruiseRate) * slowBlend
+  }
+
+  // Counter-steering back across zero should feel crisp rather than sluggish.
+  if (prev.steer !== 0 && Math.sign(prev.steer) !== rawDir) {
+    rate = Math.max(rate, 1.55)
+  }
+
+  const target = rawDir * maxCap
+  const delta = target - prev.steer
+  const maxStep = rate * dt
+  const nextSteer = Math.abs(delta) <= maxStep ? target : prev.steer + Math.sign(delta) * maxStep
+  return { steer: nextSteer, holdSec, dir: rawDir }
 }
