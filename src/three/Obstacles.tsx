@@ -1,9 +1,9 @@
-// Renders stylized parked cars, training barriers, and curbs from sim.obstacles.
+// Renders modern 2026 parked cars, concrete safety barriers, and curbs from sim.obstacles.
 
 import { RoundedBox } from '@react-three/drei'
 import { sim, useUI } from '../sim/store'
 
-const CAR_PALETTE = ['#cbd5e1', '#c2a57d', '#94a3b8', '#e2e8f0', '#475569']
+const CAR_PALETTE = ['#cbd5e1', '#b89f82', '#94a3b8', '#e2e8f0', '#475569', '#3b526b']
 
 function hashId(id: string): number {
   let h = 0
@@ -43,60 +43,65 @@ function ParkedCar({
 
   return (
     <group position={[ob.x, 0, ob.z]} rotation={[0, ob.yaw, 0]}>
-      {/* Lower body */}
-      <RoundedBox args={[w * 0.96, 0.44, l * 0.97]} radius={0.07} smoothness={3} position={[0, 0.44, 0]} castShadow receiveShadow>
-        <meshStandardMaterial color={color} metalness={0.35} roughness={0.38} />
+      {/* Sculpted lower body */}
+      <RoundedBox args={[w * 0.96, 0.42, l * 0.97]} radius={0.07} smoothness={3} position={[0, 0.43, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color={color} metalness={0.42} roughness={0.28} />
       </RoundedBox>
-      {/* Bumpers */}
-      <RoundedBox args={[w * 0.96, 0.16, 0.14]} radius={0.04} smoothness={2} position={[0, 0.28, -l / 2 + 0.06]} castShadow>
-        <meshStandardMaterial color="#1f242b" roughness={0.82} />
+      {/* Front & rear dark lower bumpers */}
+      <RoundedBox args={[w * 0.96, 0.15, 0.14]} radius={0.04} smoothness={2} position={[0, 0.27, -l / 2 + 0.06]} castShadow>
+        <meshStandardMaterial color="#1a1f26" roughness={0.78} />
       </RoundedBox>
-      <RoundedBox args={[w * 0.96, 0.16, 0.14]} radius={0.04} smoothness={2} position={[0, 0.28, l / 2 - 0.06]} castShadow>
-        <meshStandardMaterial color="#1f242b" roughness={0.82} />
+      <RoundedBox args={[w * 0.96, 0.15, 0.14]} radius={0.04} smoothness={2} position={[0, 0.27, l / 2 - 0.06]} castShadow>
+        <meshStandardMaterial color="#1a1f26" roughness={0.78} />
       </RoundedBox>
-      {/* Greenhouse / cabin */}
-      <RoundedBox args={[w * 0.84, 0.42, l * 0.50]} radius={0.06} smoothness={3} position={[0, 0.86, 0.06]} castShadow>
-        <meshStandardMaterial color="#1e293b" metalness={0.55} roughness={0.22} />
+      {/* Tapered glass greenhouse */}
+      <RoundedBox args={[w * 0.82, 0.40, l * 0.52]} radius={0.08} smoothness={3} position={[0, 0.83, 0.06]} castShadow>
+        <meshStandardMaterial color="#142232" metalness={0.72} roughness={0.14} />
       </RoundedBox>
-      {/* Roof cap */}
-      <RoundedBox args={[w * 0.80, 0.04, l * 0.42]} radius={0.02} smoothness={2} position={[0, 1.08, 0.08]} castShadow>
-        <meshStandardMaterial color={color} metalness={0.35} roughness={0.38} />
+      {/* Body-colored roof cap + panoramic glass */}
+      <RoundedBox args={[w * 0.78, 0.045, l * 0.42]} radius={0.02} smoothness={2} position={[0, 1.04, 0.08]} castShadow>
+        <meshStandardMaterial color={color} metalness={0.42} roughness={0.3} />
       </RoundedBox>
-      {/* Side mirrors */}
+      <mesh position={[0, 1.064, 0.08]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w * 0.56, l * 0.28]} />
+        <meshStandardMaterial color="#0f1b28" metalness={0.85} roughness={0.1} />
+      </mesh>
+      {/* Side mirrors & flush door handles (key visual cues in side mirrors) */}
       {[-1, 1].map((side) => (
         <group key={`m-${side}`}>
-          <RoundedBox args={[0.14, 0.09, 0.07]} radius={0.02} smoothness={2} position={[side * (w * 0.54), 0.78, -l * 0.16]} castShadow>
-            <meshStandardMaterial color={color} metalness={0.35} roughness={0.35} />
+          <RoundedBox args={[0.14, 0.08, 0.065]} radius={0.022} smoothness={3} position={[side * (w * 0.535), 0.76, -l * 0.16]} castShadow>
+            <meshStandardMaterial color={color} metalness={0.42} roughness={0.28} />
           </RoundedBox>
-          {/* Door handles (visible reference markers for parallel parking!) */}
-          <mesh position={[side * (w * 0.49), 0.64, -l * 0.05]}>
-            <boxGeometry args={[0.03, 0.03, 0.14]} />
-            <meshStandardMaterial color="#475569" metalness={0.6} roughness={0.3} />
-          </mesh>
-          <mesh position={[side * (w * 0.49), 0.64, l * 0.17]}>
-            <boxGeometry args={[0.03, 0.03, 0.14]} />
-            <meshStandardMaterial color="#475569" metalness={0.6} roughness={0.3} />
-          </mesh>
+          <RoundedBox args={[0.035, 0.03, 0.15]} radius={0.01} smoothness={2} position={[side * (w * 0.49), 0.62, -l * 0.05]}>
+            <meshStandardMaterial color="#cbd5e1" metalness={0.75} roughness={0.24} />
+          </RoundedBox>
+          <RoundedBox args={[0.035, 0.03, 0.15]} radius={0.01} smoothness={2} position={[side * (w * 0.49), 0.62, l * 0.17]}>
+            <meshStandardMaterial color="#cbd5e1" metalness={0.75} roughness={0.24} />
+          </RoundedBox>
         </group>
       ))}
-      {/* Front headlights (-Z) & rear taillights (+Z) */}
+      {/* Front LED headlights (-Z) & connected rear LED tail light bar (+Z) */}
       {[-1, 1].map((side) => (
         <group key={`lights-${side}`}>
-          <mesh position={[side * w * 0.34, 0.50, -l / 2 + 0.015]}>
-            <boxGeometry args={[0.24, 0.10, 0.04]} />
-            <meshStandardMaterial color="#fef9c3" emissive="#fef08a" emissiveIntensity={0.4} />
+          <mesh position={[side * w * 0.34, 0.49, -l / 2 + 0.015]}>
+            <boxGeometry args={[0.25, 0.085, 0.04]} />
+            <meshStandardMaterial color="#f8fafc" emissive="#fef9c3" emissiveIntensity={0.45} />
           </mesh>
-          <mesh position={[side * w * 0.34, 0.52, l / 2 - 0.015]}>
-            <boxGeometry args={[0.28, 0.10, 0.04]} />
-            <meshStandardMaterial color="#991b1b" emissive="#ef4444" emissiveIntensity={0.45} />
+          <mesh position={[side * w * 0.34, 0.51, l / 2 - 0.015]}>
+            <boxGeometry args={[0.28, 0.08, 0.04]} />
+            <meshStandardMaterial color="#991b1b" emissive="#ef4444" emissiveIntensity={0.5} />
           </mesh>
         </group>
       ))}
+      <mesh position={[0, 0.51, l / 2 - 0.012]}>
+        <boxGeometry args={[w * 0.52, 0.02, 0.02]} />
+        <meshStandardMaterial color="#7f1d1d" emissive="#ef4444" emissiveIntensity={0.35} />
+      </mesh>
       {/* Wheels */}
-      <Wheel x={-ob.hx + 0.04} z={-ob.hz * 0.64} />
-      <Wheel x={ob.hx - 0.04} z={-ob.hz * 0.64} />
-      <Wheel x={-ob.hx + 0.04} z={ob.hz * 0.64} />
-      <Wheel x={ob.hx - 0.04} z={ob.hz * 0.64} />
+      <Wheel x={-ob.hx + 0.05} z={-ob.hz * 0.64} />
+      <Wheel x={ob.hx - 0.05} z={-ob.hz * 0.64} />
+      <Wheel x={-ob.hx + 0.05} z={ob.hz * 0.64} />
+      <Wheel x={ob.hx - 0.05} z={ob.hz * 0.64} />
     </group>
   )
 }
@@ -105,12 +110,16 @@ function Wheel({ x, z }: { x: number; z: number }) {
   return (
     <group position={[x, 0.3, z]}>
       <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-        <cylinderGeometry args={[0.3, 0.3, 0.2, 18]} />
-        <meshStandardMaterial color="#141416" roughness={0.88} />
+        <cylinderGeometry args={[0.3, 0.3, 0.2, 20]} />
+        <meshStandardMaterial color="#121417" roughness={0.9} />
       </mesh>
       <mesh rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.17, 0.17, 0.21, 14]} />
-        <meshStandardMaterial color="#cbd5e1" metalness={0.75} roughness={0.28} />
+        <cylinderGeometry args={[0.18, 0.18, 0.21, 16]} />
+        <meshStandardMaterial color="#cbd5e1" metalness={0.82} roughness={0.22} />
+      </mesh>
+      <mesh rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.06, 0.06, 0.22, 12]} />
+        <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.3} />
       </mesh>
     </group>
   )
@@ -119,13 +128,12 @@ function Wheel({ x, z }: { x: number; z: number }) {
 function Wall({ ob }: { ob: { x: number; z: number; hx: number; hz: number; yaw: number } }) {
   return (
     <group position={[ob.x, 0, ob.z]} rotation={[0, ob.yaw, 0]}>
-      <mesh position={[0, 0.45, 0]} castShadow receiveShadow>
-        <boxGeometry args={[ob.hx * 2, 0.9, ob.hz * 2]} />
-        <meshStandardMaterial color="#cbd5e1" roughness={0.88} />
-      </mesh>
-      <mesh position={[0, 0.92, 0]}>
-        <boxGeometry args={[ob.hx * 2 + 0.02, 0.08, ob.hz * 2 + 0.02]} />
-        <meshStandardMaterial color="#f59e0b" roughness={0.65} />
+      <RoundedBox args={[ob.hx * 2, 0.78, ob.hz * 2]} radius={0.03} smoothness={2} position={[0, 0.39, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color="#cbd5e1" roughness={0.85} />
+      </RoundedBox>
+      <mesh position={[0, 0.82, 0]}>
+        <boxGeometry args={[ob.hx * 2 + 0.02, 0.09, ob.hz * 2 + 0.02]} />
+        <meshStandardMaterial color="#f59e0b" emissive="#d97706" emissiveIntensity={0.22} roughness={0.55} />
       </mesh>
     </group>
   )

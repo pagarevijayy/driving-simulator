@@ -43,7 +43,10 @@ export function DrillSelector() {
       <select
         aria-label="Choose driving drill"
         value={activeId}
-        onChange={(event) => chooseDrill(event.target.value)}
+        onChange={(event) => {
+          chooseDrill(event.target.value)
+          event.currentTarget.blur()
+        }}
         className="max-w-36 bg-transparent px-2 py-1.5 text-sm font-medium outline-none sm:max-w-52"
       >
         {DRILLS.map((drill) => (

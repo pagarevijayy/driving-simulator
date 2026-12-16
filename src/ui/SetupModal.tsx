@@ -4,7 +4,7 @@
 import { FreeDriveDrill } from '../drills/FreeDriveDrill'
 import { ParallelParkingDrill } from '../drills/ParallelParkingDrill'
 import { ManeuverDrills } from '../drills/ManeuverDrills'
-import { setActiveDrill } from '../sim/SimulationLoop'
+import { setActiveDrill, startDrillDemo } from '../sim/SimulationLoop'
 import { sim, useUI, type CameraId } from '../sim/store'
 import { VEHICLE_PROFILES, type VehicleId } from '../sim/vehicle'
 import type { AidsConfig, CreepSetting, Difficulty } from '../sim/config'
@@ -92,29 +92,43 @@ export function SetupModal() {
             {ALL_DRILLS.map((d) => {
               const selected = d.id === activeDrillId
               return (
-                <button
+                <div
                   key={d.id}
-                  type="button"
-                  onClick={() => setActiveDrill(d.id)}
-                  className={`flex items-start gap-3 rounded-xl border p-3 text-left transition ${
+                  className={`flex items-start gap-2 rounded-xl border p-3 transition ${
                     selected
                       ? 'border-emerald-400 bg-emerald-400/15'
                       : 'border-white/10 bg-white/5 hover:bg-white/10'
                   }`}
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/40 text-base">
-                    {d.icon}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-semibold">{d.name}</span>
-                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase text-white/60">
-                        {d.difficulty}
-                      </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveDrill(d.id)}
+                    className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/40 text-base">
+                      {d.icon}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-semibold">{d.name}</span>
+                        <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase text-white/60">
+                          {d.difficulty}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-white/60">{d.description}</p>
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-white/60">{d.description}</p>
-                  </div>
-                </button>
+                  </button>
+                  {d.id !== 'free-drive' && (
+                    <button
+                      type="button"
+                      onClick={() => startDrillDemo(d.id)}
+                      title={`Watch demo of ${d.name}`}
+                      className="shrink-0 rounded-lg border border-sky-400/40 bg-sky-400/15 px-2 py-1 text-[11px] font-bold text-sky-300 transition hover:bg-sky-400 hover:text-slate-950"
+                    >
+                      ▶ Demo
+                    </button>
+                  )}
+                </div>
               )
             })}
           </div>
@@ -352,7 +366,16 @@ export function SetupModal() {
           </div>
         </section>
 
-        <div className="mt-6 flex items-center justify-end gap-3 border-t border-white/10 pt-4">
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-white/10 pt-4">
+          {activeDrillId !== 'free-drive' && (
+            <button
+              type="button"
+              onClick={() => startDrillDemo(activeDrillId)}
+              className="rounded-xl border border-sky-400/50 bg-sky-400/15 px-4 py-2.5 text-sm font-bold text-sky-300 transition hover:bg-sky-400 hover:text-slate-950"
+            >
+              ▶ Watch Demo
+            </button>
+          )}
           <button
             type="button"
             onClick={() => applyAndStart(activeDrillId)}

@@ -81,6 +81,11 @@ export const sim = {
   headLookYaw: 0,
   headLookPitch: 0,
   headLookActive: false,
+  /** Automated drill demonstration playback state. */
+  demoActive: false,
+  demoPaused: false,
+  demoSpeed: 1 as 1 | 2,
+  demoStatus: null as string | null,
 }
 
 export const SAFE_GEAR_CHANGE_SPEED_MPS = 0.35 // ~1.25 km/h
@@ -89,6 +94,7 @@ export function requestGearChange(gear: Gear, opts?: { force?: boolean }): boole
   const current = sim.vehicle.gear
   if (current === gear) return true
   if (!opts?.force && Math.abs(sim.vehicle.velocity) > SAFE_GEAR_CHANGE_SPEED_MPS) {
+    useUI.getState().showToast('Brake below 1 km/h to shift gear')
     return false
   }
   sim.vehicle.gear = gear
@@ -102,8 +108,8 @@ export function requestGearChange(gear: Gear, opts?: { force?: boolean }): boole
 
 export function toggleDriveReverse(): boolean {
   const gear = sim.vehicle.gear
-  if (gear === 'P' || gear === 'N') {
-    return requestGearChange('D')
+  if (gear === 'P') {
+    return requestGearChange('R')
   }
   return requestGearChange(gear === 'D' ? 'R' : 'D')
 }
@@ -180,6 +186,12 @@ interface UIState {
   result: DrivingResult | null
   sceneRevision: number
   roadLanes: RoadLaneCount
+  toast: string | null
+  demoActive: boolean
+  demoPaused: boolean
+  demoSpeed: 1 | 2
+  demoStatus: string | null
+  isDemoResult: boolean
 
   setSpeed: (v: number) => void
   setSteering: (v: number) => void
@@ -208,6 +220,14 @@ interface UIState {
   setResult: (result: DrivingResult | null) => void
   refreshScene: () => void
   setRoadLanes: (lanes: RoadLaneCount) => void
+  showToast: (msg: string | null) => void
+  setDemoState: (patch: {
+    demoActive?: boolean
+    demoPaused?: boolean
+    demoSpeed?: 1 | 2
+    demoStatus?: string | null
+    isDemoResult?: boolean
+  }) => void
 }
 
 export const useUI = create<UIState>((set, get) => ({
@@ -224,7 +244,7 @@ export const useUI = create<UIState>((set, get) => ({
   mode: 'practice',
   vehicleId: getActiveVehicleId(),
   difficulty: 'NORMAL',
-  creep: 'NORMAL',
+  creep: 'OFF',
   units: 'METRIC',
   trafficSide: 'LEFT',
   aids: loadSavedAids(),
@@ -246,6 +266,12 @@ export const useUI = create<UIState>((set, get) => ({
   completionVisible: false,
   result: null,
   sceneRevision: 0,
+  toast: null,
+  demoActive: false,
+  demoPaused: false,
+  demoSpeed: 1,
+  demoStatus: null,
+  isDemoResult: false,
 
   setSpeed: (v) => set({ speedKmh: v }),
   setSteering: (v) => set({ steeringDeg: v }),
@@ -267,13 +293,22 @@ export const useUI = create<UIState>((set, get) => ({
       return { camera: order[(i + 1) % order.length] }
     }),
   setCamera: (c) => set({ camera: c }),
-  requestReset: () => set((s) => ({
-    resetCount: s.resetCount + 1,
-    completionVisible: false,
-    completed: false,
-    result: null,
-    heldSteerPreset: null,
-  })),
+  requestReset: () => {
+    sim.demoActive = false
+    sim.demoPaused = false
+    sim.demoStatus = null
+    set((s) => ({
+      resetCount: s.resetCount + 1,
+      completionVisible: false,
+      completed: false,
+      result: null,
+      heldSteerPreset: null,
+      demoActive: false,
+      demoPaused: false,
+      demoStatus: null,
+      isDemoResult: false,
+    }))
+  },
   markStarted: () => set({ started: true }),
   setMode: (m) => {
     sim.isTestMode = m === 'exam'
@@ -343,6 +378,16 @@ export const useUI = create<UIState>((set, get) => ({
   setRoadLanes: (lanes) => {
     sim.roadLanes = lanes
     set((state) => ({ roadLanes: lanes, sceneRevision: state.sceneRevision + 1 }))
+  },
+  showToast: (msg) => {
+    set({ toast: msg })
+  },
+  setDemoState: (patch) => {
+    if (patch.demoActive !== undefined) sim.demoActive = patch.demoActive
+    if (patch.demoPaused !== undefined) sim.demoPaused = patch.demoPaused
+    if (patch.demoSpeed !== undefined) sim.demoSpeed = patch.demoSpeed
+    if (patch.demoStatus !== undefined) sim.demoStatus = patch.demoStatus
+    set(patch)
   },
 }))
 

@@ -2,7 +2,7 @@
 // deterministic roadside props are refreshed only when the vehicle enters a
 // new tile; the renderer never creates another copy of the world per frame.
 
-import { useLayoutEffect, useRef, type MutableRefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
@@ -18,16 +18,24 @@ import {
 } from '../sim/road'
 import { ROAD_TILE_LENGTH, ROAD_TILE_RADIUS, roadsideScenery, tileIdAt } from '../sim/roadWorld'
 import { sim, useUI } from '../sim/store'
+import {
+  createAsphaltTexture,
+  createBuildingFacadeTexture,
+  createFoliageTexture,
+  createGrassTexture,
+  createSidewalkTexture,
+} from './proceduralTextures'
 
 const TILE_COUNT = ROAD_TILE_RADIUS * 2 + 1
 const DASHES_PER_TILE = Math.ceil(ROAD_TILE_LENGTH / LANE_DASH_PERIOD) + 1
 const MAX_INTERNAL_MARKINGS = 5
 const TREES_PER_TILE = 6
 const BUILDINGS_PER_TILE = 2
+const LAMPS_PER_TILE = 4
 const CURB_STRIPES_PER_TILE = ROAD_TILE_LENGTH / CURB_STRIPE_PERIOD
 const CURB_HEIGHT = 0.15
 
-const BUILDING_COLORS = ['#e7d7bd', '#d8c9ad', '#c8c7b7', '#e1c7a8']
+const BUILDING_COLORS = ['#f2eee6', '#e3e8ee', '#e7dfd4', '#d8e0e8']
 
 type MeshRef = MutableRefObject<THREE.InstancedMesh>
 
@@ -39,12 +47,33 @@ export function StreamingRoadWorld() {
   const laneYellowGeometry = useRef<THREE.BufferGeometry>(null!)
   const curbStripes = useRef<THREE.InstancedMesh>(null!)
   const trunks = useRef<THREE.InstancedMesh>(null!)
-  const crowns = useRef<THREE.InstancedMesh>(null!)
+  const crownsMain = useRef<THREE.InstancedMesh>(null!)
+  const crownsSide = useRef<THREE.InstancedMesh>(null!)
+  const crownsTop = useRef<THREE.InstancedMesh>(null!)
   const buildings = useRef<THREE.InstancedMesh>(null!)
   const roofs = useRef<THREE.InstancedMesh>(null!)
+  const lampPosts = useRef<THREE.InstancedMesh>(null!)
+  const lampHeads = useRef<THREE.InstancedMesh>(null!)
   const lanes = useUI((state) => state.roadLanes)
   const lastCenterTile = useRef(Number.NaN)
   const lastLanes = useRef<RoadLaneCount>(lanes)
+
+  const activeLength = TILE_COUNT * ROAD_TILE_LENGTH
+  const textures = useMemo(() => ({
+    asphalt: createAsphaltTexture(Math.max(1, lanes), Math.round(activeLength / 5)),
+    grass: createGrassTexture(180, Math.round(activeLength / 6)),
+    paver: createSidewalkTexture(1, Math.round(activeLength / 2)),
+    foliage: createFoliageTexture(),
+    facade: createBuildingFacadeTexture(0),
+  }), [activeLength, lanes])
+
+  useEffect(() => () => {
+    textures.asphalt.dispose()
+    textures.grass.dispose()
+    textures.paver.dispose()
+    textures.foliage.dispose()
+    textures.facade.dispose()
+  }, [textures])
 
   const updateWorld = () => {
     const centerTile = tileIdAt(sim.vehicle.z)
@@ -100,13 +129,10 @@ export function StreamingRoadWorld() {
       for (let marking = 0; marking < MAX_INTERNAL_MARKINGS; marking += 1) {
         const markingX = layout.internalMarkings[marking]
         for (let dash = 0; dash < DASHES_PER_TILE; dash += 1) {
-          if (markingX === undefined) {
-            continue
-          }
+          if (markingX === undefined) continue
           const z = dashOrigin + Math.ceil((tileMin - dashOrigin) / LANE_DASH_PERIOD) * LANE_DASH_PERIOD
             + dash * LANE_DASH_PERIOD
-          if (z >= tileCenter + ROAD_TILE_LENGTH / 2) {
-          } else {
+          if (z < tileCenter + ROAD_TILE_LENGTH / 2) {
             const vertices = Math.abs(markingX) < 0.01 ? yellowVertices : whiteVertices
             addDash(vertices, markingX, z - worldOriginZ)
           }
@@ -128,8 +154,21 @@ export function StreamingRoadWorld() {
         const tree = scenery.trees[index]
         const instance = slot * TREES_PER_TILE + index
         const scale = tree.scale
-        set(trunks.current, instance, tree.x, 1.1 * scale, tileCenter + tree.z - worldOriginZ, scale, scale, scale)
-        set(crowns.current, instance, tree.x, 2.65 * scale, tileCenter + tree.z - worldOriginZ, 1.15 * scale, 1.05 * scale, 1.15 * scale)
+        const tz = tileCenter + tree.z - worldOriginZ
+        set(trunks.current, instance, tree.x, 1.15 * scale, tz, scale, scale, scale)
+        set(crownsMain.current, instance, tree.x, 2.75 * scale, tz, 1.2 * scale, 1.05 * scale, 1.2 * scale)
+        set(crownsSide.current, instance, tree.x + (index % 2 === 0 ? 0.55 : -0.55) * scale, 2.45 * scale, tz + 0.3 * scale, 0.85 * scale, 0.78 * scale, 0.85 * scale)
+        set(crownsTop.current, instance, tree.x + 0.1 * scale, 3.6 * scale, tz - 0.12 * scale, 0.92 * scale, 0.85 * scale, 0.92 * scale)
+      }
+
+      for (let index = 0; index < LAMPS_PER_TILE; index += 1) {
+        const side = index % 2 === 0 ? -1 : 1
+        const zOffset = index < 2 ? -ROAD_TILE_LENGTH * 0.25 : ROAD_TILE_LENGTH * 0.25
+        const instance = slot * LAMPS_PER_TILE + index
+        const lx = side * (layout.width / 2 + CURB_WIDTH + 0.75)
+        const lz = tileCenter + zOffset - worldOriginZ
+        set(lampPosts.current, instance, lx, 2.35, lz)
+        set(lampHeads.current, instance, lx - side * 0.45, 4.65, lz)
       }
 
       for (let index = 0; index < BUILDINGS_PER_TILE; index += 1) {
@@ -141,10 +180,11 @@ export function StreamingRoadWorld() {
           continue
         }
         const z = tileCenter + building.z - worldOriginZ
-        set(buildings.current, instance, building.x, building.height / 2, z, building.width, building.height, building.depth)
-        set(roofs.current, instance, building.x, building.height + 0.16, z, building.width * 1.12, 0.32, building.depth * 1.12)
+        const tallH = building.height * 1.65
+        set(buildings.current, instance, building.x, tallH / 2, z, building.width, tallH, building.depth)
+        set(roofs.current, instance, building.x, tallH + 0.2, z, building.width + 0.35, 0.4, building.depth + 0.35)
         buildings.current.setColorAt(instance, color.set(BUILDING_COLORS[building.color]))
-        roofs.current.setColorAt(instance, color.set('#955d3e'))
+        roofs.current.setColorAt(instance, color.set('#64748b'))
       }
     }
 
@@ -155,7 +195,18 @@ export function StreamingRoadWorld() {
     updateGeometry(laneWhiteGeometry.current, whiteVertices)
     updateGeometry(laneYellowGeometry.current, yellowVertices)
 
-    const meshes: MeshRef[] = [curbs, curbStripes, trunks, crowns, buildings, roofs]
+    const meshes: MeshRef[] = [
+      curbs,
+      curbStripes,
+      trunks,
+      crownsMain,
+      crownsSide,
+      crownsTop,
+      buildings,
+      roofs,
+      lampPosts,
+      lampHeads,
+    ]
     for (const meshRef of meshes) {
       meshRef.current.instanceMatrix.needsUpdate = true
       if (meshRef.current.instanceColor) meshRef.current.instanceColor.needsUpdate = true
@@ -169,23 +220,22 @@ export function StreamingRoadWorld() {
   useFrame(() => updateWorld())
 
   const planeRotation: [number, number, number] = [-Math.PI / 2, 0, 0]
-  const activeLength = TILE_COUNT * ROAD_TILE_LENGTH
   const layout = getRoadLayout(lanes)
   return (
     <group ref={world}>
       <group ref={surfaces}>
         <mesh rotation={planeRotation} position={[0, -0.012, 0]} receiveShadow>
           <planeGeometry args={[1600, activeLength]} />
-          <meshStandardMaterial color="#6f7d50" roughness={1} />
+          <meshStandardMaterial map={textures.grass} roughness={0.96} />
         </mesh>
         <mesh rotation={planeRotation} position={[0, 0.001, 0]} receiveShadow>
           <planeGeometry args={[layout.width, activeLength]} />
-          <meshStandardMaterial color="#2b2d31" roughness={0.95} />
+          <meshStandardMaterial map={textures.asphalt} roughness={0.88} />
         </mesh>
         {[-1, 1].map((side) => (
           <mesh key={`shoulder-${side}`} rotation={planeRotation} position={[side * layout.shoulderCenterX, 0.002, 0]} receiveShadow>
-            <planeGeometry args={[SHOULDER_WIDTH, activeLength]} />
-            <meshStandardMaterial color="#77766c" roughness={0.96} />
+            <planeGeometry args={[SHOULDER_WIDTH + 0.5, activeLength]} />
+            <meshStandardMaterial map={textures.paver} roughness={0.92} />
           </mesh>
         ))}
         {[-1, 1].map((side) => (
@@ -212,20 +262,36 @@ export function StreamingRoadWorld() {
         <meshStandardMaterial color="#26282a" roughness={0.85} />
       </instancedMesh>
       <instancedMesh ref={trunks} args={[undefined, undefined, TILE_COUNT * TREES_PER_TILE]} castShadow frustumCulled={false}>
-        <cylinderGeometry args={[0.16, 0.24, 2.2, 7]} />
-        <meshStandardMaterial color="#6b5137" roughness={0.96} />
+        <cylinderGeometry args={[0.12, 0.22, 2.3, 8]} />
+        <meshStandardMaterial color="#5d432c" roughness={0.95} />
       </instancedMesh>
-      <instancedMesh ref={crowns} args={[undefined, undefined, TILE_COUNT * TREES_PER_TILE]} castShadow frustumCulled={false}>
-        <sphereGeometry args={[1.2, 8, 6]} />
-        <meshStandardMaterial color="#547246" roughness={0.92} />
+      <instancedMesh ref={crownsMain} args={[undefined, undefined, TILE_COUNT * TREES_PER_TILE]} castShadow frustumCulled={false}>
+        <dodecahedronGeometry args={[1.18, 1]} />
+        <meshStandardMaterial map={textures.foliage} color="#4e7942" roughness={0.88} />
+      </instancedMesh>
+      <instancedMesh ref={crownsSide} args={[undefined, undefined, TILE_COUNT * TREES_PER_TILE]} castShadow frustumCulled={false}>
+        <dodecahedronGeometry args={[0.9, 1]} />
+        <meshStandardMaterial map={textures.foliage} color="#436938" roughness={0.9} />
+      </instancedMesh>
+      <instancedMesh ref={crownsTop} args={[undefined, undefined, TILE_COUNT * TREES_PER_TILE]} castShadow frustumCulled={false}>
+        <dodecahedronGeometry args={[0.94, 1]} />
+        <meshStandardMaterial map={textures.foliage} color="#5f8f4e" roughness={0.85} />
+      </instancedMesh>
+      <instancedMesh ref={lampPosts} args={[undefined, undefined, TILE_COUNT * LAMPS_PER_TILE]} castShadow frustumCulled={false}>
+        <cylinderGeometry args={[0.045, 0.07, 4.7, 8]} />
+        <meshStandardMaterial color="#334155" metalness={0.55} roughness={0.4} />
+      </instancedMesh>
+      <instancedMesh ref={lampHeads} args={[undefined, undefined, TILE_COUNT * LAMPS_PER_TILE]} frustumCulled={false}>
+        <boxGeometry args={[0.95, 0.07, 0.18]} />
+        <meshStandardMaterial color="#64748b" emissive="#fef08a" emissiveIntensity={0.3} metalness={0.5} roughness={0.35} />
       </instancedMesh>
       <instancedMesh ref={buildings} args={[undefined, undefined, TILE_COUNT * BUILDINGS_PER_TILE]} castShadow receiveShadow frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.92} />
+        <meshStandardMaterial map={textures.facade} color="#ffffff" roughness={0.78} metalness={0.12} />
       </instancedMesh>
       <instancedMesh ref={roofs} args={[undefined, undefined, TILE_COUNT * BUILDINGS_PER_TILE]} castShadow receiveShadow frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.92} />
+        <meshStandardMaterial color="#ffffff" roughness={0.82} />
       </instancedMesh>
     </group>
   )

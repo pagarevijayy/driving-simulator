@@ -34,19 +34,19 @@ export function OnboardingOverlay() {
         <ol className="mb-5 space-y-2.5 text-sm text-white/90">
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">1</span>
-            <span>Shift to <b>D (Drive)</b> or press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">R</kbd> to toggle D / R. The car creeps gently like a real automatic!</span>
+            <span>Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">W</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">↑</kbd> to start in <b>D (Drive)</b>, or press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">R</kbd> for <b>Reverse</b> (below 1 km/h).</span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">2</span>
-            <span>Hold <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">W</kbd> for throttle, <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">S</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Space</kbd> to brake.</span>
+            <span>Hold <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">W</kbd> / <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">↑</kbd> for throttle, <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">S</kbd> / <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">↓</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Space</kbd> to brake.</span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">3</span>
-            <span>Steer with <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd>, drag the wheel (holds lock), or tap keys <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">1</kbd>–<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">7</kbd> for exact turns.</span>
+            <span>Steer with <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd> (or arrows), drag the wheel (holds lock), or tap <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">1</kbd>–<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">7</kbd> for exact turns.</span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">4</span>
-            <span>Drag the windshield in 1st-person view to look left/right. Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">P</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Enter</kbd> when parked.</span>
+            <span>Drag the windshield in 1st-person view to look left/right. Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">P</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Enter</kbd> when parked, or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">T</kbd> to reset.</span>
           </li>
         </ol>
 

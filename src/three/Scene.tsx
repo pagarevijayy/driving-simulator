@@ -3,6 +3,7 @@
 import { useRef } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { Sky } from '@react-three/drei'
+import * as THREE from 'three'
 import { Environment } from './Environment'
 import { Hatchback } from './Hatchback'
 import { FollowCamera } from './FollowCamera'
@@ -59,18 +60,22 @@ export function Scene() {
           position: [0, 5, 8],
           fov: 55,
           near: 0.1,
-          far: 320,
+          far: 380,
         }}
-        gl={{ antialias: true }}
+        gl={{
+          antialias: true,
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.04,
+        }}
       >
-        <color attach="background" args={['#c8d4e2']} />
+        <color attach="background" args={['#c2d6ea']} />
         <Sky
           distance={450000}
-          sunPosition={[80, 50, 25]}
-          turbidity={5}
-          rayleigh={1.1}
-          mieCoefficient={0.005}
-          mieDirectionalG={0.8}
+          sunPosition={[75, 42, 30]}
+          turbidity={3.8}
+          rayleigh={0.92}
+          mieCoefficient={0.004}
+          mieDirectionalG={0.82}
         />
         <Environment />
         <Obstacles />

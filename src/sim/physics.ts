@@ -5,8 +5,8 @@
 import type { VehicleProfile, VehicleState, Gear } from './vehicle'
 
 export const STEERING_CONFIG = {
-  maxRateRadPerSecond: 1.55,
-  returnRateRadPerSecond: 1.85,
+  maxRateRadPerSecond: 0.78,
+  returnRateRadPerSecond: 0.93,
   responseCurve: 1.12,
 } as const
 
@@ -60,7 +60,6 @@ export function stepVehicle(
 
   const allowForward = input.gear === 'D'
   const allowReverse = input.gear === 'R'
-  const inNeutral = input.gear === 'N'
   const parked = input.gear === 'P'
 
   if (input.brake > 0 && !parked) {
@@ -93,9 +92,6 @@ export function stepVehicle(
     if (velocity < -maxReverse) velocity = -maxReverse
   }
   if (parked) velocity = 0
-  if (inNeutral && !brakeApplied) {
-    velocity = applyRolling(velocity, ROLL_RESISTANCE, dt)
-  }
   if ((allowForward || allowReverse) && !brakeApplied && velocity !== 0) {
     const wantsForward = allowForward && (input.accelerator > 0 || (creepMps > 0 && velocity <= creepMps + 0.02 && roadGrade === 0))
     const wantsReverse = allowReverse && (input.accelerator > 0 || (creepMps > 0 && velocity >= -creepMps - 0.02 && roadGrade === 0))

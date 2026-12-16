@@ -19,8 +19,8 @@ function computeLayout() {
   const profile = getActiveVehicleProfile()
   const curbSign = ui.trafficSide === 'LEFT' ? -1 : 1
 
-  const lengthPad = ui.difficulty === 'HELL' ? 0.96 : ui.difficulty === 'HARD' ? 1.38 : 1.85
-  const widthPad = ui.difficulty === 'HELL' ? 0.42 : ui.difficulty === 'HARD' ? 0.58 : 0.78
+  const lengthPad = ui.difficulty === 'HELL' ? 1.45 : ui.difficulty === 'HARD' ? 1.65 : 1.85
+  const widthPad = ui.difficulty === 'HELL' ? 0.54 : ui.difficulty === 'HARD' ? 0.66 : 0.78
 
   const bayLength = Math.max(5.0, profile.length + lengthPad)
   const bayWidth = Math.max(2.15, profile.width + widthPad)
@@ -212,9 +212,9 @@ export const ParallelParkingDrill: DrivingDrill = {
   update(state) {
     const layout = computeLayout()
     const curbSign = layout.curbSign
-    // Positive heading = turned LEFT. Turning toward curbSign (-1 left, +1 right)
-    // means heading * (-curbSign) > 0.
-    const yawTowardCurbDeg = ((-curbSign * state.heading) * 180) / Math.PI
+    // Positive heading = turned LEFT. When reversing into a curb (-1 left, +1 right),
+    // the nose swings away from the curb so (curbSign * state.heading) becomes positive.
+    const reverseYawTowardCurbDeg = ((curbSign * state.heading) * 180) / Math.PI
     const steerTowardCurb = -curbSign * state.steeringAngle
     const lateralGapToParked = Math.abs(state.x - layout.parkedCarX) - PARKED_CAR_WIDTH / 2 - getActiveVehicleProfile().width / 2
     const stopped = Math.abs(state.velocity) < 0.08
@@ -240,7 +240,7 @@ export const ParallelParkingDrill: DrivingDrill = {
       advanceTo(1)
     } else if (sim.stepIndex === 1 && state.gear === 'R' && steerTowardCurb > 0.35) {
       advanceTo(2)
-    } else if (sim.stepIndex === 2 && yawTowardCurbDeg >= 30 && state.z > layout.alignStopZ + 0.4) {
+    } else if (sim.stepIndex === 2 && reverseYawTowardCurbDeg >= 30 && state.z > layout.alignStopZ + 0.4) {
       advanceTo(3)
     } else if (
       sim.stepIndex === 3 &&

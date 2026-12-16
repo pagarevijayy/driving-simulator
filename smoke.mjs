@@ -94,6 +94,20 @@ try {
   await new Promise((r) => setTimeout(r, 300))
   console.log('Onboarding dismissed.')
 
+  // Verify W auto-shifts from P -> D in Parallel Parking and moves forward cleanly.
+  const parkStart = await extractTelemetry(page)
+  if (parkStart.gear !== 'P') throw new Error(`Expected initial gear P, got ${parkStart.gear}`)
+  await page.screenshot({ path: `${OUT_DIR}/parallel-driver.png` })
+  await page.keyboard.down('KeyW')
+  await new Promise((r) => setTimeout(r, 500))
+  await page.keyboard.up('KeyW')
+  const autoD = await extractTelemetry(page)
+  if (autoD.gear !== 'D' || autoD.z >= parkStart.z) {
+    throw new Error(`W did not auto-shift P->D and move forward: ${JSON.stringify(autoD)}`)
+  }
+  await page.keyboard.press('KeyT')
+  await new Promise((r) => setTimeout(r, 250))
+
   // Verify every fixed drill spawns stationary inside valid road/aisle bounds.
   const fixedDrills = [
     'parallel-parking', 'reverse-bay-parking', 'forward-bay-parking',

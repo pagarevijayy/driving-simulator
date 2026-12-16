@@ -37,7 +37,7 @@ export function CollisionOverlays() {
 
 const GUIDE_STEPS = 30
 const GUIDE_LENGTH = 7.5
-const GUIDE_MARK_DISTANCES = [1.5, 3.0, 5.0, 7.0]
+const GUIDE_MARK_DISTANCES = [0.6, 1.5, 3.0, 5.0, 7.0]
 
 function DynamicParkingGuidelines() {
   const group = useMemo(() => {

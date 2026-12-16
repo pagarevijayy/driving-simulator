@@ -219,9 +219,11 @@ function buildScenario(id: string): ScenarioConfig {
 
   if (id === 'pulling-out-tight-spot') {
     const curbInnerX = sideSign * (CURB_CENTER_X - CURB_WIDTH / 2)
-    const parkedX = curbInnerX - sideSign * 1.05
-    const frontGap = diff === 'HELL' ? 0.45 : diff === 'HARD' ? 0.62 : 0.82
-    const rearGap = diff === 'HELL' ? 0.55 : diff === 'HARD' ? 0.8 : 1.05
+    const lenExtra = Math.max(0, (carLen - 4.0) * 0.28)
+    const curbClearance = (diff === 'HELL' ? 0.68 : diff === 'HARD' ? 0.72 : 0.78) + lenExtra * 0.6
+    const parkedX = curbInnerX - sideSign * (carWid / 2 + curbClearance)
+    const frontGap = (diff === 'HELL' ? 0.72 : diff === 'HARD' ? 0.85 : 1.0) + lenExtra
+    const rearGap = (diff === 'HELL' ? 0.82 : diff === 'HARD' ? 0.95 : 1.15) + lenExtra
     const carHalf = carLen / 2
     const parkedCarHalf = 2.1
     const frontCarZ = -(carHalf + frontGap + parkedCarHalf)
@@ -271,8 +273,45 @@ function buildScenario(id: string): ScenarioConfig {
   }
 
   if (id === 'reverse-s') {
-    const gapExtra = diff === 'HELL' ? 0 : diff === 'HARD' ? 0.25 : 0.48
-    const shift = gapExtra / 2
+    const sideMargin = diff === 'HELL' ? 0.52 : diff === 'HARD' ? 0.72 : 0.96
+    const halfW = carWid / 2 + sideMargin
+    const sCurveX = (z: number) => {
+      const t = Math.max(0, Math.min(1, (z + 5.5) / 11))
+      return -1.35 + 2.5 * (3 * t * t - 2 * t * t * t)
+    }
+    const sCurveSlope = (z: number) => {
+      if (z <= -5.5 || z >= 5.5) return 0
+      const t = (z + 5.5) / 11
+      return (2.5 * 6 * t * (1 - t)) / 11
+    }
+    const segCenters = [-7.2, -4.4, -1.6, 1.2, 4.0, 6.8]
+    const sWalls: Obstacle[] = segCenters.flatMap((cz, i) => {
+      const cx = sCurveX(cz)
+      const yaw = Math.atan(sCurveSlope(cz))
+      const nx = Math.cos(yaw)
+      const nz = -Math.sin(yaw)
+      return [
+        {
+          id: `s-left-${i}`,
+          kind: 'wall',
+          x: cx - halfW * nx,
+          z: cz - halfW * nz,
+          hx: 0.1,
+          hz: 1.48,
+          yaw,
+        },
+        {
+          id: `s-right-${i}`,
+          kind: 'wall',
+          x: cx + halfW * nx,
+          z: cz + halfW * nz,
+          hx: 0.1,
+          hz: 1.48,
+          yaw,
+        },
+      ]
+    })
+
     return {
       id: 'reverse-s',
       name: 'Reverse S-Curve',
@@ -282,16 +321,7 @@ function buildScenario(id: string): ScenarioConfig {
       description: 'Reverse smoothly through a narrow S-shaped corridor using small steering inputs without brushing either boundary.',
       start: { x: -1.35, z: -8, heading: 0, gear: 'P' },
       target: { x: 1.15, z: 8, width: 2.6, length: 5.2, yaw: 0, kind: 'finish' },
-      obstacles: [
-        { id: 's-left-a', kind: 'wall', x: -3.05 - shift, z: -6, hx: 0.1, hz: 2.1, yaw: 0 },
-        { id: 's-left-b', kind: 'wall', x: -0.55 - shift, z: -2, hx: 0.1, hz: 2.1, yaw: 0 },
-        { id: 's-left-c', kind: 'wall', x: -3.05 - shift, z: 2, hx: 0.1, hz: 2.1, yaw: 0 },
-        { id: 's-left-d', kind: 'wall', x: -0.55 - shift, z: 6, hx: 0.1, hz: 2.1, yaw: 0 },
-        { id: 's-right-a', kind: 'wall', x: 0.35 + shift, z: -6, hx: 0.1, hz: 2.1, yaw: 0 },
-        { id: 's-right-b', kind: 'wall', x: 2.85 + shift, z: -2, hx: 0.1, hz: 2.1, yaw: 0 },
-        { id: 's-right-c', kind: 'wall', x: 0.35 + shift, z: 2, hx: 0.1, hz: 2.1, yaw: 0 },
-        { id: 's-right-d', kind: 'wall', x: 2.85 + shift, z: 6, hx: 0.1, hz: 2.1, yaw: 0 },
-      ],
+      obstacles: sWalls,
       steps: [
         `Shift to R and reverse slowly; keep your rear corners centered between the first two walls.`,
         `Steer gently Right around the first bend while watching the yellow pin in your mirror.`,
@@ -299,29 +329,28 @@ function buildScenario(id: string): ScenarioConfig {
         `Straighten into the exit box, stop, and shift to P.`,
       ],
       references: [
-        { x: -1.35, z: -3.2, label: 'First bend' },
-        { x: 0.9, z: 0, label: 'Midpoint transition' },
-        { x: 1.15, z: 5.0, label: 'Exit alignment' },
+        { x: sCurveX(-4.0), z: -4.0, label: 'First bend' },
+        { x: sCurveX(0), z: 0, label: 'Midpoint transition' },
+        { x: sCurveX(4.5), z: 4.5, label: 'Exit alignment' },
         { x: 1.15, z: 8.0, label: 'Finish box', pin: false },
       ],
-      trajectory: [
-        { x: -1.35, z: -8 },
-        { x: -1.35, z: -4 },
-        { x: 1.1, z: 0 },
-        { x: -1.1, z: 3.5 },
-        { x: 1.15, z: 8 },
-      ],
+      trajectory: Array.from({ length: 17 }, (_, i) => {
+        const z = -8 + i
+        return { x: sCurveX(z), z }
+      }),
       evaluateStep(state, step) {
-        if (step === 0 && state.z >= -4.0) return { nextStep: 1 }
-        if (step === 1 && state.z >= -0.4) return { nextStep: 2 }
-        if (step === 2 && state.z >= 4.5) return { nextStep: 3 }
+        if (step === 0 && state.z >= -4.8) return { nextStep: 1 }
+        if (step === 1 && state.z >= 0) return { nextStep: 2 }
+        if (step === 2 && state.z >= 4.8) return { nextStep: 3 }
         return { nextStep: step }
       },
     }
   }
 
   if (id === 'three-point-turn') {
-    const roadHalf = diff === 'HELL' ? 4.1 : diff === 'HARD' ? 4.4 : 4.8
+    const profile = getActiveVehicleProfile()
+    const extraHalf = Math.max(0, (profile.turningRadius - 4.9) * 1.15)
+    const roadHalf = (diff === 'HELL' ? 4.65 : diff === 'HARD' ? 4.85 : 5.1) + extraHalf
     return {
       id: 'three-point-turn',
       name: 'Three-Point Turn',
@@ -360,7 +389,10 @@ function buildScenario(id: string): ScenarioConfig {
   }
 
   if (id === 'u-turn') {
-    const roadHalf = diff === 'HELL' ? 4.8 : diff === 'HARD' ? 5.2 : 5.7
+    const profile = getActiveVehicleProfile()
+    const extraWidth = Math.max(0, (profile.turningRadius - 4.9) * 1.3)
+    const roadHalf = (diff === 'HELL' ? 5.15 : diff === 'HARD' ? 5.35 : 5.7) + extraWidth
+    const startX = -2.3 - extraWidth * 0.65
     return {
       id: 'u-turn',
       name: 'U-Turn',
@@ -368,8 +400,8 @@ function buildScenario(id: string): ScenarioConfig {
       difficulty: 'medium',
       category: 'manoeuvre',
       description: 'Execute a smooth single-arc U-turn inside the marked width without mounting either boundary.',
-      start: { x: -2.3, z: 4.5, heading: 0, gear: 'P' },
-      target: { x: 2.0, z: 1.0, width: 5.5, length: 6.0, yaw: Math.PI, kind: 'finish' },
+      start: { x: startX, z: 4.5, heading: 0, gear: 'P' },
+      target: { x: 2.0 + extraWidth * 0.45, z: 1.0, width: 5.5 + extraWidth * 1.1, length: 6.0, yaw: Math.PI, kind: 'finish' },
       obstacles: [
         { id: 'uturn-left', kind: 'wall', x: -roadHalf, z: 0, hx: 0.15, hz: 10, yaw: 0 },
         { id: 'uturn-right', kind: 'wall', x: roadHalf, z: 0, hx: 0.15, hz: 10, yaw: 0 },

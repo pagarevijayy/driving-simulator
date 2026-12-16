@@ -1,12 +1,12 @@
 // Simulator UI: 3D Scene + In-Car PiP labels + Control Panel + Steps drawer +
 // Coaching banner + Ultrasonic radar + Steering Wheel (angle-holding & 1-7 presets) +
-// Pedals + PRND Shifter + SetupModal + How You Parked result modal.
+// Pedals + PRD Shifter + SetupModal + How You Parked result modal.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Scene } from '../three/Scene'
 import { useKeyboardControls } from './useKeyboardControls'
 import { input, requestGearChange, sim, useUI } from '../sim/store'
-import { getActiveDrill, setActiveDrill } from '../sim/SimulationLoop'
+import { getActiveDrill, setActiveDrill, startDrillDemo, stopDrillDemo } from '../sim/SimulationLoop'
 import { FreeDriveDrill } from '../drills/FreeDriveDrill'
 import { ParallelParkingDrill } from '../drills/ParallelParkingDrill'
 import { ManeuverDrills } from '../drills/ManeuverDrills'
@@ -61,6 +61,19 @@ export default function Simulator({ onExit }: Props) {
   const roadLanes = useUI((s) => s.roadLanes)
   const controlPanelOpen = useUI((s) => s.controlPanelOpen)
   const stepsOpen = useUI((s) => s.stepsOpen)
+  const toast = useUI((s) => s.toast)
+  const showToast = useUI((s) => s.showToast)
+  const demoActive = useUI((s) => s.demoActive)
+  const demoPaused = useUI((s) => s.demoPaused)
+  const demoSpeed = useUI((s) => s.demoSpeed)
+  const demoStatus = useUI((s) => s.demoStatus)
+  const setDemoState = useUI((s) => s.setDemoState)
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => showToast(null), 1900)
+    return () => window.clearTimeout(timer)
+  }, [toast, showToast])
 
   const cycleCamera = useUI((s) => s.cycleCamera)
   const setCamera = useUI((s) => s.setCamera)
@@ -192,7 +205,10 @@ export default function Simulator({ onExit }: Props) {
           <select
             aria-label="Choose driving drill"
             value={sim.drillId}
-            onChange={(e) => setActiveDrill(e.target.value)}
+            onChange={(e) => {
+              setActiveDrill(e.target.value)
+              e.currentTarget.blur()
+            }}
             className="max-w-28 truncate rounded-lg bg-white/10 px-1.5 py-1.5 text-[11px] font-semibold text-white outline-none hover:bg-white/15 sm:max-w-44 sm:px-2 sm:text-xs"
           >
             {ALL_DRILLS.map((drill) => (
@@ -218,6 +234,22 @@ export default function Simulator({ onExit }: Props) {
             ))}
           </div>
 
+          {sim.drillId !== 'free-drive' && (
+            <button
+              type="button"
+              onClick={() => (demoActive ? stopDrillDemo() : startDrillDemo())}
+              aria-label={demoActive ? 'Stop demo' : 'Watch drill demo'}
+              title={demoActive ? 'Stop demo & take control' : 'Watch an automated step-by-step demo of this drill'}
+              className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition sm:px-2.5 sm:text-xs ${
+                demoActive
+                  ? 'bg-rose-500 text-white hover:bg-rose-400'
+                  : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
+              }`}
+            >
+              {demoActive ? '■ Stop' : '▶ Demo'}
+            </button>
+          )}
+
           {sim.drillId === 'free-drive' && (
             <select
               aria-label="Road lanes"
@@ -225,6 +257,7 @@ export default function Simulator({ onExit }: Props) {
               onChange={(e) => {
                 setRoadLanes(Number(e.target.value) as RoadLaneCount)
                 requestReset()
+                e.currentTarget.blur()
               }}
               className="rounded-lg bg-white/10 px-1.5 py-1.5 text-[11px] font-semibold text-white outline-none"
             >
@@ -286,7 +319,8 @@ export default function Simulator({ onExit }: Props) {
             <div className="mt-2.5 border-t border-white/10 pt-2 text-[11px] text-white/65">
               <div className="mb-1 font-semibold text-white/85">Shortcuts</div>
               <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-                <span><kbd className="font-mono text-white">W/S</kbd> Throttle / Brake</span>
+                <span><kbd className="font-mono text-white">W/↑</kbd> Drive &amp; Throttle</span>
+                <span><kbd className="font-mono text-white">S/Space</kbd> Brake</span>
                 <span><kbd className="font-mono text-white">A/D</kbd> Steer</span>
                 <span><kbd className="font-mono text-white">1–7</kbd> Steering presets</span>
                 <span><kbd className="font-mono text-white">R / P</kbd> Reverse / Park</span>
@@ -435,7 +469,78 @@ export default function Simulator({ onExit }: Props) {
         {speedDisplay.value} {speedDisplay.unit} · {steeringDeg.toFixed(0)}°
       </div>
 
-      {/* Bottom-Center Driver Console: Wheel + 1-7 Presets + Throttle/Brake + PRND */}
+      {/* Toast, Demo Playback Bar & Park-Start Pill */}
+      {toast && (
+        <div className="pointer-events-none fixed bottom-[10.5rem] left-1/2 z-30 -translate-x-1/2 rounded-full border border-emerald-400/40 bg-slate-950/90 px-3.5 py-1 text-xs font-semibold text-emerald-300 shadow-lg backdrop-blur sm:bottom-52">
+          {toast}
+        </div>
+      )}
+      {demoActive && (
+        <div
+          className="pointer-events-auto fixed bottom-[10.5rem] left-1/2 z-30 flex max-w-[calc(100vw-16px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-sky-400/45 bg-slate-950/95 px-3 py-1.5 text-xs text-white shadow-2xl backdrop-blur-md sm:bottom-52 sm:gap-2"
+          role="region"
+          aria-label="Demo playback controls"
+        >
+          <span className="rounded-full bg-sky-400 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-950">
+            Demo
+          </span>
+          {demoStatus && (
+            <span className="max-w-44 truncate text-[11px] font-medium text-sky-100 sm:max-w-64 sm:text-xs">
+              {demoStatus}
+            </span>
+          )}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setDemoState({ demoPaused: !demoPaused })}
+              className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold hover:bg-white/20"
+            >
+              {demoPaused ? '▶ Resume' : '⏸ Pause'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDemoState({ demoSpeed: demoSpeed === 1 ? 2 : 1 })}
+              title="Toggle 1x / 2x playback speed"
+              className={`rounded-lg px-2 py-1 font-mono text-[11px] font-bold ${
+                demoSpeed === 2 ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
+            >
+              {demoSpeed}×
+            </button>
+            <button
+              type="button"
+              onClick={() => startDrillDemo()}
+              className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold hover:bg-white/20"
+            >
+              ↺ Replay
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="rounded-lg bg-rose-500/85 px-2 py-1 text-[11px] font-bold text-white hover:bg-rose-500"
+            >
+              Try It
+            </button>
+          </div>
+        </div>
+      )}
+      {!toast && !demoActive && gear === 'P' && !result && (
+        <div className="pointer-events-auto fixed bottom-[10.5rem] left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-400/35 bg-slate-950/90 px-3 py-1 text-[11px] text-white/90 shadow-lg backdrop-blur sm:bottom-52 sm:text-xs">
+          <span className="font-semibold text-amber-300">Parked (P)</span>
+          <span className="hidden text-white/70 sm:inline">· Press <kbd className="rounded bg-white/10 px-1 font-mono text-white">W</kbd>/<kbd className="rounded bg-white/10 px-1 font-mono text-white">↑</kbd> to drive or <kbd className="rounded bg-white/10 px-1 font-mono text-white">R</kbd> for reverse</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (requestGearChange('D')) showToast('Drive (D) engaged')
+            }}
+            className="rounded-full bg-emerald-400 px-2.5 py-0.5 text-[11px] font-bold text-slate-950 transition hover:bg-emerald-300"
+          >
+            Shift to D
+          </button>
+        </div>
+      )}
+
+      {/* Bottom-Center Driver Console: Wheel + 1-7 Presets + Throttle/Brake + PRD */}
       <div className="pointer-events-none fixed bottom-2 left-1/2 z-20 flex max-w-[calc(100vw-8px)] -translate-x-1/2 items-end gap-1.5 sm:bottom-3 sm:gap-4">
         <SteeringWheelControl showPresets={aids.steeringPresets} />
         <PedalsAndShifter
@@ -569,11 +674,16 @@ function SteeringWheelControl({ showPresets }: { showPresets: boolean }) {
       {showPresets && (
         <div className="mb-1 flex items-center gap-0.5 rounded-full border border-white/15 bg-slate-950/95 px-1 py-0.5 shadow-lg backdrop-blur sm:gap-1 sm:px-1.5 sm:py-1">
           {STEER_PRESETS.map((preset) => {
-            const currentVal = heldPreset ?? 0
-            const active =
-              preset.value === 0
-                ? Math.abs(currentVal) < 0.05 && Math.abs(steeringFraction) < 0.08
-                : Math.abs(currentVal - preset.value) < 0.1
+            const closestPreset = STEER_PRESETS.reduce((best, candidate) =>
+              Math.abs(steeringFraction - candidate.value) < Math.abs(steeringFraction - best.value)
+                ? candidate
+                : best,
+            )
+            const active = preset.keyHint === closestPreset.keyHint
+            const targeted =
+              heldPreset !== null &&
+              Math.abs(heldPreset - preset.value) < 0.08 &&
+              !active
             return (
               <button
                 key={preset.keyHint}
@@ -583,7 +693,9 @@ function SteeringWheelControl({ showPresets }: { showPresets: boolean }) {
                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold transition sm:px-2.5 sm:text-[11px] ${
                   active
                     ? 'bg-amber-400 text-slate-950'
-                    : 'bg-white/5 text-white/80 hover:bg-white/15'
+                    : targeted
+                      ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/70'
+                      : 'bg-white/5 text-white/80 hover:bg-white/15'
                 }`}
               >
                 {preset.label}
@@ -659,12 +771,11 @@ function PedalsAndShifter({
 }) {
   const setBrakeLatched = useUI((s) => s.setBrakeLatched)
   const brakeDrag = useRef<{ startY: number; moved: boolean } | null>(null)
-  const gears: Gear[] = ['P', 'R', 'N', 'D']
+  const gears: Gear[] = ['P', 'R', 'D']
 
   const gearStyles: Record<Gear, string> = {
     P: 'bg-amber-400 text-slate-950',
     R: 'bg-rose-500 text-white',
-    N: 'bg-slate-400 text-slate-950',
     D: 'bg-emerald-400 text-slate-950',
   }
 
@@ -677,6 +788,9 @@ function PedalsAndShifter({
         onPointerDown={(e) => {
           e.preventDefault()
           e.currentTarget.setPointerCapture(e.pointerId)
+          if (sim.vehicle.gear === 'P' && !useUI.getState().result) {
+            if (requestGearChange('D')) useUI.getState().showToast('Drive (D) engaged')
+          }
           if (input.brakeLatched) setBrakeLatched(false)
           input.touch.accelerator = 1
         }}
@@ -734,7 +848,7 @@ function PedalsAndShifter({
         <span className="text-[9px] font-semibold sm:text-[10px]">{brakeLatched ? 'Held' : 'Brake'}</span>
       </button>
 
-      {/* PRND Console Shifter */}
+      {/* PRD Console Shifter */}
       <div className="flex flex-col gap-0.5 rounded-xl border border-white/15 bg-black/60 p-1 sm:gap-1" role="group" aria-label="Gear selector">
         {gears.map((g) => (
           <button
@@ -769,6 +883,7 @@ function AttemptResult({
 }) {
   const [history, setHistory] = useState<AttemptRecord[]>([])
   const mode = useUI((state) => state.mode)
+  const isDemoResult = useUI((state) => state.isDemoResult)
   const requestReset = useUI((state) => state.requestReset)
   const setResult = useUI((state) => state.setResult)
 
@@ -785,15 +900,24 @@ function AttemptResult({
   const m = result.metrics
   const currentIdx = ALL_DRILLS.findIndex((d) => d.id === sim.drillId)
   const nextDrill = ALL_DRILLS[(currentIdx + 1) % ALL_DRILLS.length]
+  const currentDrill = ALL_DRILLS[currentIdx]
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
       <section className="w-full max-w-md rounded-2xl border border-white/15 bg-slate-950/95 p-5 text-white shadow-2xl">
-        <div className={`text-xs font-bold uppercase tracking-widest ${result.passed ? 'text-emerald-300' : 'text-amber-300'}`}>
-          {mode === 'exam' ? 'Exam result' : 'How you parked'}
+        <div
+          className={`text-xs font-bold uppercase tracking-widest ${
+            isDemoResult ? 'text-sky-300' : result.passed ? 'text-emerald-300' : 'text-amber-300'
+          }`}
+        >
+          {isDemoResult ? 'Demo completed' : mode === 'exam' ? 'Exam result' : 'How you parked'}
         </div>
         <h2 className="mt-1.5 text-2xl font-bold">
-          {result.passed ? 'Manoeuvre passed' : 'Not parked cleanly yet'}
+          {isDemoResult
+            ? `${currentDrill?.name ?? 'Drill'} demo`
+            : result.passed
+              ? 'Manoeuvre passed'
+              : 'Not parked cleanly yet'}
         </h2>
         <p className="mt-1.5 text-sm text-white/75">{result.message}</p>
 
@@ -806,7 +930,7 @@ function AttemptResult({
           <ResultValue label="Front / Rear gap" value={`${fmtCm(m.frontClearanceM)} / ${fmtCm(m.rearClearanceM)}`} />
         </div>
 
-        {previous.length > 0 && (
+        {!isDemoResult && previous.length > 0 && (
           <div className="mt-3">
             <div className="mb-1.5 text-xs font-semibold text-white/55">Recent attempts</div>
             <div className="space-y-1">
@@ -823,13 +947,26 @@ function AttemptResult({
         )}
 
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          {mode === 'practice' && (
+          {!isDemoResult && mode === 'practice' && (
             <button onClick={closeResult} className="rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold hover:bg-white/10 sm:text-sm">
               Keep adjusting
             </button>
           )}
-          <button onClick={requestReset} className="rounded-lg bg-white/10 px-3.5 py-2 text-xs font-semibold hover:bg-white/20 sm:text-sm">
-            Try again
+          {sim.drillId !== 'free-drive' && (isDemoResult || !result.passed) && (
+            <button
+              onClick={() => startDrillDemo()}
+              className="rounded-lg border border-sky-400/50 bg-sky-400/15 px-3 py-2 text-xs font-bold text-sky-300 hover:bg-sky-400 hover:text-slate-950 sm:text-sm"
+            >
+              {isDemoResult ? '↺ Replay Demo' : '▶ Watch Demo'}
+            </button>
+          )}
+          <button
+            onClick={requestReset}
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold sm:text-sm ${
+              isDemoResult ? 'bg-emerald-400 font-bold text-slate-950 hover:bg-emerald-300' : 'bg-white/10 hover:bg-white/20'
+            }`}
+          >
+            {isDemoResult ? 'Try it yourself' : 'Try again'}
           </button>
           {result.passed && nextDrill && (
             <button
@@ -839,7 +976,7 @@ function AttemptResult({
               Next: {nextDrill.name} →
             </button>
           )}
-          {!result.passed && mode === 'practice' && (
+          {!isDemoResult && !result.passed && mode === 'practice' && (
             <button onClick={onFinish} className="rounded-lg bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 sm:text-sm">
               Re-check
             </button>

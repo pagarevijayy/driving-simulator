@@ -142,7 +142,7 @@ export function getActiveVehicleProfile(): VehicleProfile {
 // Kept for backward compat / fallback.
 export const INDIAN_HATCHBACK: VehicleProfile = TATA_ALTROZ
 
-export type Gear = 'P' | 'R' | 'N' | 'D'
+export type Gear = 'P' | 'R' | 'D'
 
 export interface VehicleState {
   x: number

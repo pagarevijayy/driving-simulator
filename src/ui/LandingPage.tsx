@@ -95,7 +95,7 @@ export default function LandingPage({ onStart }: Props) {
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-xl border border-sky-400/30 bg-sky-400/10 p-3">
                   <div className="font-semibold text-sky-300">Reverse Camera</div>
-                  <div className="mt-1 text-[11px] text-white/65">Auto-activates in R with green/yellow/red distance lines &amp; ultrasonic beeps.</div>
+                  <div className="mt-1 text-[11px] text-white/65">Auto-activates in R with dynamic steering guide lines &amp; ultrasonic beeps.</div>
                 </div>
                 <div className="rounded-xl border border-white/10 bg-white/5 p-3">
                   <div className="font-semibold text-white">Tight Spot Mode</div>

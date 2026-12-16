@@ -2,7 +2,7 @@
 //   - Left & Right ORVM mirrors (horizontally mirrored, inner ~25% shows own car flank)
 //   - Center IRVM rearview mirror (horizontally mirrored)
 //   - 360° Top-View Minimap (car-centered overhead view)
-//   - Reverse Camera PiP (with dynamic green/yellow/red distance overlay)
+//   - Reverse Camera PiP (with ground-projected dynamic steering guidelines)
 // Rendered via crisp GPU WebGLRenderTargets + rounded-bezel orthographic HUD pass.
 
 import { useEffect, useMemo } from 'react'
@@ -115,23 +115,13 @@ export function InCarCameras() {
       hudScene.add(m)
     })
 
-    // Crisp green / yellow / red distance zone overlay on top of Reverse Camera PiP
-    const reverseOverlay = buildReverseGuideLines()
-    reverseOverlay.visible = false
-    hudScene.add(reverseOverlay)
-
-    return { targets, cameras, hudScene, hudCam, quadGeo, quads, reverseOverlay }
+    return { targets, cameras, hudScene, hudCam, quadGeo, quads }
   }, [])
 
   useEffect(() => () => {
     Object.values(resources.targets).forEach((rt) => rt.dispose())
     Object.values(resources.quads).forEach((q) => q.material.dispose())
     resources.quadGeo.dispose()
-    resources.reverseOverlay.traverse((obj) => {
-      const line = obj as THREE.LineSegments
-      line.geometry?.dispose()
-      if (line.material instanceof THREE.Material) line.material.dispose()
-    })
   }, [resources])
 
   // Priority 1 gives us full control of main scene + PiP HUD composite pass.
@@ -229,7 +219,7 @@ export function InCarCameras() {
         const camZ = profile.length * 0.50
         mCam.position.copy(vehiclePoint(v.x, v.z, v.heading, 0, camY, camZ))
         mCam.up.set(0, 1, 0)
-        mCam.lookAt(vehiclePoint(v.x, v.z, v.heading, 0, v.y + 0.2, camZ + 5.6))
+        mCam.lookAt(vehiclePoint(v.x, v.z, v.heading, 0, v.y, camZ + 3.0))
 
         if (playerVehicle) playerVehicle.visible = false
         gl.setRenderTarget(resources.targets.reverseCam)
@@ -259,7 +249,6 @@ export function InCarCameras() {
     Object.values(resources.quads).forEach((q) => {
       q.visible = false
     })
-    resources.reverseOverlay.visible = false
 
     for (const rect of rects) {
       const quad = resources.quads[rect.id]
@@ -272,12 +261,6 @@ export function InCarCameras() {
       quad.material.uniforms.uBorderColor.value.set(
         rect.id === 'reverseCam' ? '#0ea5e9' : rect.id === 'topMinimap' ? '#10b981' : '#334155',
       )
-
-      if (rect.id === 'reverseCam') {
-        resources.reverseOverlay.visible = true
-        resources.reverseOverlay.position.set(rect.x, h - rect.y - rect.h, 1)
-        resources.reverseOverlay.scale.set(rect.w, rect.h, 1)
-      }
     }
 
     gl.autoClear = false
@@ -287,37 +270,6 @@ export function InCarCameras() {
   }, 1)
 
   return null
-}
-
-/** Green / yellow / red parking trapezoid overlay in normalized [0..1]x[0..1] space. */
-function buildReverseGuideLines(): THREE.Group {
-  const group = new THREE.Group()
-  const addSegments = (pts: number[], color: string) => {
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
-    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false })
-    group.add(new THREE.LineSegments(geo, mat))
-  }
-  // Red zone (0..0.35m from bumper, bottom of screen)
-  addSegments([
-    0.16, 0.08, 0, 0.84, 0.08, 0,
-    0.16, 0.08, 0, 0.24, 0.30, 0,
-    0.84, 0.08, 0, 0.76, 0.30, 0,
-    0.26, 0.30, 0, 0.74, 0.30, 0,
-  ], '#ef4444')
-  // Yellow zone (0.35..1.0m)
-  addSegments([
-    0.24, 0.30, 0, 0.31, 0.56, 0,
-    0.76, 0.30, 0, 0.69, 0.56, 0,
-    0.34, 0.56, 0, 0.66, 0.56, 0,
-  ], '#facc15')
-  // Green zone (1.0..2.0m)
-  addSegments([
-    0.31, 0.56, 0, 0.36, 0.78, 0,
-    0.69, 0.56, 0, 0.64, 0.78, 0,
-    0.38, 0.78, 0, 0.62, 0.78, 0,
-  ], '#22c55e')
-  return group
 }
 
 function vehiclePoint(

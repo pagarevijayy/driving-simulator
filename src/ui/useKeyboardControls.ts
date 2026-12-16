@@ -10,6 +10,9 @@ const PRESET_VALUES = [1, 0.67, 0.33, 0, -0.33, -0.67, -1] // 1=Full Left .. 4=C
 export function useKeyboardControls(onFinish?: () => void): void {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      // Never hijack browser/OS shortcuts like Cmd+R, Ctrl+R, Cmd+W, etc.
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
         return
@@ -30,6 +33,19 @@ export function useKeyboardControls(onFinish?: () => void): void {
       if (e.repeat) return
 
       const ui = useUI.getState()
+
+      if (ui.demoActive) {
+        if (code === 'Space') {
+          ui.setDemoState({ demoPaused: !ui.demoPaused })
+        } else if (code === 'Escape' || code === 'KeyT' || code === 'Backspace') {
+          ui.requestReset()
+        } else if (code === 'KeyC') {
+          ui.cycleCamera()
+        } else if (code === 'KeyM') {
+          ui.toggleSound()
+        }
+        return
+      }
 
       if (code === 'Escape') {
         if (ui.result) {
@@ -100,6 +116,13 @@ export function useKeyboardControls(onFinish?: () => void): void {
           ui.setHeldSteer(val === 0 ? null : val)
         }
         return
+      }
+
+      // Pressing W / Up from Park automatically engages Drive (D) so the car starts smoothly.
+      if ((code === 'KeyW' || code === 'ArrowUp') && !ui.result && sim.vehicle.gear === 'P') {
+        if (requestGearChange('D')) {
+          ui.showToast('Drive (D) engaged')
+        }
       }
 
       // Keyboard A/D clears held steering preset so wheel centers naturally on release.
