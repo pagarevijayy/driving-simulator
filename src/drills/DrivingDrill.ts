@@ -1,4 +1,4 @@
-// Drill interface — defined early so Phase 2+ drills drop in cleanly.
+// Drill contract shared by all parking and road manoeuvre scenarios.
 
 import type { VehicleState } from '../sim/vehicle'
 
@@ -6,8 +6,7 @@ export interface CoachingInstruction {
   what: string
   why?: string
   when?: 'now' | 'soon' | 'later'
-  // Machine-readable key for i18n. When present, the UI looks up the
-  // translated string; otherwise it uses `what` verbatim.
+  warning?: string
   key?: string
   params?: Record<string, string | number>
 }
@@ -18,10 +17,15 @@ export interface DrillMetrics {
   corrections: number
   forwardMoves: number
   reverseMoves: number
+  gearShifts?: number
   minCurbDistanceM: number
   finalPosition: { x: number; z: number }
   finalAngleDeg: number
   distanceFromTargetM: number
+  leftClearanceM?: number
+  rightClearanceM?: number
+  frontClearanceM?: number
+  rearClearanceM?: number
 }
 
 export interface DrivingResult {
@@ -42,10 +46,9 @@ export interface DrivingDrill {
   reset(): void
   update(state: VehicleState, delta: number): void
   getCoaching(state: VehicleState): CoachingInstruction | null
+  getSteps?(): string[]
   evaluate(state: VehicleState): DrivingResult
-  // Optional: provide a target trajectory for practice-mode overlay.
   getTargetTrajectory?(): { x: number; z: number }[]
-  // Optional: reference points for coaching.
   getReferencePoints?(): {
     x: number
     z: number

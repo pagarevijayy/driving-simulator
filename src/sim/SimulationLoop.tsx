@@ -1,14 +1,16 @@
 // The simulation loop. Runs inside <Canvas> via useFrame.
-// Reads shared `input` and writes to shared `sim.vehicle` — no React state.
-// The HUD picks up values at ~10Hz by polling the sim store.
+// Reads shared `input` and writes to shared `sim.vehicle` — no React state per frame.
+// The HUD picks up values at ~10Hz via Zustand.
 
 import { useEffect, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { stepVehicle, type DriveInput } from '../sim/physics'
-import { computeCollisions } from '../sim/collision'
-import { freeDriveObstaclesAt } from '../sim/obstacles'
-import { INDIAN_HATCHBACK } from '../sim/vehicle'
-import { input, sim, useUI } from '../sim/store'
+import { stepVehicle, type DriveInput } from './physics'
+import { computeCollisions } from './collision'
+import { freeDriveObstaclesAt } from './obstacles'
+import { getActiveVehicleProfile } from './vehicle'
+import { CREEP_SPEED_MPS } from './config'
+import { input, sim, useUI } from './store'
+import { playCollisionSound, tickParkingSensorAudio } from './audio'
 import type { DrivingDrill } from '../drills/DrivingDrill'
 import { FreeDriveDrill } from '../drills/FreeDriveDrill'
 import { ParallelParkingDrill } from '../drills/ParallelParkingDrill'
@@ -17,14 +19,14 @@ import { saveAttempt } from '../drills/attemptHistory'
 
 const UI_UPDATE_INTERVAL = 0.1 // seconds (10 Hz)
 
-// Active drill registry. The DrillSelector swaps between these.
+// Active drill registry.
 const DRILLS: Record<string, DrivingDrill> = {
-  'free-drive': FreeDriveDrill,
   'parallel-parking': ParallelParkingDrill,
   ...Object.fromEntries(ManeuverDrills.map((drill) => [drill.id, drill])),
+  'free-drive': FreeDriveDrill,
 }
 
-let activeDrill: DrivingDrill = FreeDriveDrill
+let activeDrill: DrivingDrill = ParallelParkingDrill
 
 export function setActiveDrill(id: string): void {
   const drill = DRILLS[id]
@@ -45,7 +47,7 @@ export function SimulationLoop() {
 
   // Init drill on mount.
   useEffect(() => {
-    activeDrill = DRILLS[sim.drillId] ?? FreeDriveDrill
+    activeDrill = DRILLS[sim.drillId] ?? ParallelParkingDrill
     activeDrill.setup()
   }, [])
 
@@ -62,24 +64,53 @@ export function SimulationLoop() {
   useFrame((_, dt) => {
     const uiState = useUI.getState()
     if (uiState.mode === 'exam' && uiState.result) return
-    const clampedDt = Math.min(dt, 1 / 20) // avoid huge steps on lag
+    const clampedDt = Math.min(dt, 1 / 20)
     const v = sim.vehicle
+    const profile = getActiveVehicleProfile()
+
     if (sim.drillId === 'free-drive') {
       sim.obstacles = freeDriveObstaclesAt(v.z, sim.roadLanes)
     }
-    const drive: DriveInput = {
-      accelerator: Math.max(input.accelerator, input.touch.accelerator),
-      brake: Math.max(input.brake, input.touch.brake),
-      steer: input.steer + input.touch.steer,
-      gear: v.gear,
+
+    // Smoothly return cockpit head-look to center when pointer is released.
+    if (!sim.headLookActive) {
+      const decay = Math.exp(-12 * clampedDt)
+      sim.headLookYaw *= decay
+      sim.headLookPitch *= decay
+      if (Math.abs(sim.headLookYaw) < 0.002) sim.headLookYaw = 0
+      if (Math.abs(sim.headLookPitch) < 0.002) sim.headLookPitch = 0
     }
-    let next = stepVehicle(v, drive, INDIAN_HATCHBACK, clampedDt, sim.roadGrade)
+
+    const accel = Math.max(input.accelerator, input.touch.accelerator)
+    if (accel > 0 && input.brakeLatched) {
+      uiState.setBrakeLatched(false)
+    }
+    const rawBrake = Math.max(input.brake, input.touch.brake, input.brakeLatched ? 1 : 0)
+
+    const keyOrTouchSteer = input.steer + input.touch.steer
+    const effectiveSteer =
+      Math.abs(keyOrTouchSteer) > 0.01
+        ? keyOrTouchSteer
+        : (input.heldSteer ?? 0)
+
+    const drive: DriveInput = {
+      accelerator: accel,
+      brake: rawBrake,
+      steer: effectiveSteer,
+      gear: v.gear,
+      creepSpeedMps: CREEP_SPEED_MPS[uiState.creep],
+    }
+
+    let next = stepVehicle(v, drive, profile, clampedDt, sim.roadGrade)
     next.y = sim.gradeOriginY + (sim.gradeOriginZ - next.z) * sim.roadGrade
-    const previousCollision = computeCollisions(v, INDIAN_HATCHBACK, sim.obstacles)
-    let collision = computeCollisions(next, INDIAN_HATCHBACK, sim.obstacles)
+    const previousCollision = computeCollisions(v, profile, sim.obstacles)
+    let collision = computeCollisions(next, profile, sim.obstacles)
 
     if (collision.hasContact) {
-      if (!previousCollision.hasContact) sim.collisionCount += 1
+      if (!previousCollision.hasContact) {
+        sim.collisionCount += 1
+        if (uiState.soundEnabled) playCollisionSound()
+      }
       if (previousCollision.hasContact) {
         next = { ...v, velocity: 0, brakeApplied: true }
       } else {
@@ -94,7 +125,7 @@ export function SimulationLoop() {
             y: v.y + (next.y - v.y) * amount,
             heading: v.heading + (next.heading - v.heading) * amount,
           }
-          if (computeCollisions(candidate, INDIAN_HATCHBACK, sim.obstacles).hasContact) high = amount
+          if (computeCollisions(candidate, profile, sim.obstacles).hasContact) high = amount
           else low = amount
         }
         next = {
@@ -107,7 +138,7 @@ export function SimulationLoop() {
           brakeApplied: true,
         }
       }
-      collision = computeCollisions(next, INDIAN_HATCHBACK, sim.obstacles)
+      collision = computeCollisions(next, profile, sim.obstacles)
     }
 
     const direction = next.velocity > 1e-3 ? 1 : next.velocity < -1e-3 ? -1 : 0
@@ -119,19 +150,30 @@ export function SimulationLoop() {
     }
     sim.collisionContacts = collision.contacts
     sim.curbDist = collision.curbDist
+    sim.sensors = collision.sensors
     if (collision.curbDist < sim.minCurbDist) sim.minCurbDist = collision.curbDist
     sim.hasContacted = collision.hasContact
     Object.assign(sim.vehicle, next)
-    if (useUI.getState().camera === 'reverse' && next.gear !== 'R' && next.velocity >= -0.01) {
-      useUI.getState().setCamera('driver')
+    if (uiState.camera === 'reverse' && next.gear !== 'R' && next.velocity >= -0.01) {
+      uiState.setCamera('driver')
     }
 
     // Advance the drill.
     activeDrill.update(sim.vehicle, clampedDt)
     sim.time += clampedDt
 
-    // Run collision detection (writes into sim.collisionContacts / curbDist).
-    computeCollisions(sim.vehicle, INDIAN_HATCHBACK, sim.obstacles)
+    // Parking sensor audio (in Practice mode when sensor aid is enabled).
+    const activeSensorDist = next.gear === 'R'
+      ? Math.min(collision.sensors.rearLeft, collision.sensors.rearCenter, collision.sensors.rearRight)
+      : next.gear === 'D'
+        ? Math.min(collision.sensors.frontLeft, collision.sensors.frontCenter, collision.sensors.frontRight)
+        : collision.sensors.minAll
+    const sensorEnabled = uiState.mode === 'practice' && uiState.aids.parkingSensor && uiState.soundEnabled
+    tickParkingSensorAudio(
+      sensorEnabled,
+      activeSensorDist,
+      (next.gear === 'R' || next.gear === 'D') && Math.abs(next.velocity) > 0.02,
+    )
 
     // HUD throttled update.
     uiTimer.current += dt
@@ -143,7 +185,16 @@ export function SimulationLoop() {
       ui.setGear(next.gear)
       ui.setBrake(next.brakeApplied)
       ui.setReverse(next.reverseApplied)
-      ui.setCounters(sim.collisionCount, sim.correctionCount, sim.curbDist, sim.time)
+      ui.setCounters(
+        sim.collisionCount,
+        sim.correctionCount,
+        sim.gearShifts,
+        sim.curbDist,
+        activeSensorDist,
+        collision.sensors,
+        sim.time,
+        sim.stepIndex,
+      )
     }
   })
 

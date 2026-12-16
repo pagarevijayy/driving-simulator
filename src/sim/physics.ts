@@ -1,24 +1,28 @@
 // Vehicle dynamics. Pure function: takes state + input, returns new state.
-// Kinematics use this sim's convention: +heading is LEFT. To keep the code
-// honest, the steering input is also signed with +1 = LEFT and -1 = RIGHT.
+// Kinematics use this sim's convention: +heading is LEFT. Steering input is
+// signed with +1 = LEFT and -1 = RIGHT.
 
 import type { VehicleProfile, VehicleState, Gear } from './vehicle'
 
 export const STEERING_CONFIG = {
-  maxRateRadPerSecond: 1.65,
-  responseCurve: 1.15,
+  maxRateRadPerSecond: 1.55,
+  returnRateRadPerSecond: 1.85,
+  responseCurve: 1.12,
 } as const
-const MAX_ACCEL = 6.5                // m/s^2
-const MAX_BRAKE_DECEL = 10.0         // m/s^2
-const MAX_REVERSE_ACCEL = 3.0        // m/s^2
+
+const MAX_ACCEL = 4.5                // m/s^2 (realistic smooth urban accel)
+const MAX_BRAKE_DECEL = 9.0          // m/s^2
+const MAX_REVERSE_ACCEL = 2.6        // m/s^2
 const ROLL_RESISTANCE = 0.4          // m/s^2
-const ENGINE_BRAKE = 2.0             // m/s^2
+const ENGINE_BRAKE = 1.8             // m/s^2
+const CREEP_ACCEL = 0.55             // m/s^2 (less than 0.08*g so hill rollback works)
 
 export interface DriveInput {
   accelerator: number   // 0..1
   brake: number         // 0..1
   steer: number         // -1..1, +1 = left (pressing A), -1 = right (pressing D)
   gear: Gear
+  creepSpeedMps?: number
 }
 
 export function stepVehicle(
@@ -36,7 +40,11 @@ export function stepVehicle(
   const shapedInput = Math.sign(steerInput) * Math.pow(Math.abs(steerInput), STEERING_CONFIG.responseCurve)
   const steerTarget = shapedInput * maxSteer
   const steerDelta = steerTarget - state.steeringAngle
-  const steerMaxStep = STEERING_CONFIG.maxRateRadPerSecond * dt
+  const returningToCenter = Math.abs(steerTarget) < 1e-4 && Math.abs(state.steeringAngle) > 1e-4
+  const steerRate = returningToCenter
+    ? STEERING_CONFIG.returnRateRadPerSecond
+    : STEERING_CONFIG.maxRateRadPerSecond
+  const steerMaxStep = steerRate * dt
   const steeringAngle =
     Math.abs(steerDelta) <= steerMaxStep
       ? steerTarget
@@ -45,6 +53,7 @@ export function stepVehicle(
   // --- Longitudinal dynamics ---
   const maxForward = profile.maxSpeedKmh / 3.6
   const maxReverse = profile.maxReverseKmh / 3.6
+  const creepMps = input.creepSpeedMps ?? 0
 
   let velocity = state.velocity
   let brakeApplied = false
@@ -68,11 +77,19 @@ export function stepVehicle(
   }
 
   if (allowForward && !brakeApplied) {
-    velocity += input.accelerator * MAX_ACCEL * dt
+    if (input.accelerator > 0) {
+      velocity += input.accelerator * MAX_ACCEL * dt
+    } else if (creepMps > 0 && velocity < creepMps && roadGrade === 0) {
+      velocity = Math.min(creepMps, velocity + CREEP_ACCEL * dt)
+    }
     if (velocity > maxForward) velocity = maxForward
   }
   if (allowReverse && !brakeApplied) {
-    velocity -= input.accelerator * MAX_REVERSE_ACCEL * dt
+    if (input.accelerator > 0) {
+      velocity -= input.accelerator * MAX_REVERSE_ACCEL * dt
+    } else if (creepMps > 0 && velocity > -creepMps && roadGrade === 0) {
+      velocity = Math.max(-creepMps, velocity - CREEP_ACCEL * dt)
+    }
     if (velocity < -maxReverse) velocity = -maxReverse
   }
   if (parked) velocity = 0
@@ -80,9 +97,11 @@ export function stepVehicle(
     velocity = applyRolling(velocity, ROLL_RESISTANCE, dt)
   }
   if ((allowForward || allowReverse) && !brakeApplied && velocity !== 0) {
+    const wantsForward = allowForward && (input.accelerator > 0 || (creepMps > 0 && velocity <= creepMps + 0.02 && roadGrade === 0))
+    const wantsReverse = allowReverse && (input.accelerator > 0 || (creepMps > 0 && velocity >= -creepMps - 0.02 && roadGrade === 0))
     const wantsMotion =
-      (allowForward && velocity > 0 && input.accelerator > 0) ||
-      (allowReverse && velocity < 0 && input.accelerator > 0)
+      (allowForward && velocity > 0 && wantsForward) ||
+      (allowReverse && velocity < 0 && wantsReverse)
     if (!wantsMotion) {
       const coastDeceleration = roadGrade === 0 ? ENGINE_BRAKE : ROLL_RESISTANCE
       velocity = applyRolling(velocity, coastDeceleration, dt)
@@ -90,10 +109,6 @@ export function stepVehicle(
   }
 
   // --- Kinematics (bicycle model) ---
-  // Forward vector in this sim's convention:
-  //   forward = (-sin(heading), -cos(heading))
-  // Positive heading is LEFT. Positive steeringAngle is also LEFT, so the
-  // yaw update can stay positive when the car is moving forward.
   const wheelbase = profile.wheelbase
   let x = state.x
   let z = state.z
@@ -124,7 +139,7 @@ export function stepVehicle(
     wheelSpin,
     gear: input.gear,
     brakeApplied,
-    reverseApplied: velocity < -1e-4 && input.gear === 'R',
+    reverseApplied: input.gear === 'R',
     accelerator: input.accelerator,
   }
 }

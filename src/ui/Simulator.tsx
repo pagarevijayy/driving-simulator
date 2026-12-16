@@ -1,53 +1,91 @@
-// Simulator UI: Canvas + HUD overlay + controls hint + reset/camera buttons.
+// Simulator UI: 3D Scene + In-Car PiP labels + Control Panel + Steps drawer +
+// Coaching banner + Ultrasonic radar + Steering Wheel (angle-holding & 1-7 presets) +
+// Pedals + PRND Shifter + SetupModal + How You Parked result modal.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Scene } from '../three/Scene'
 import { useKeyboardControls } from './useKeyboardControls'
-import { input, requestGearChange, useUI, sim } from '../sim/store'
-import { DrillSelector } from './DrillSelector'
-import { OnboardingOverlay } from './OnboardingOverlay'
-import type { CoachingInstruction } from '../drills/DrivingDrill'
-import { getActiveDrill } from '../sim/SimulationLoop'
+import { input, requestGearChange, sim, useUI } from '../sim/store'
+import { getActiveDrill, setActiveDrill } from '../sim/SimulationLoop'
+import { FreeDriveDrill } from '../drills/FreeDriveDrill'
+import { ParallelParkingDrill } from '../drills/ParallelParkingDrill'
+import { ManeuverDrills } from '../drills/ManeuverDrills'
 import { loadAttempts, saveAttempt, type AttemptRecord } from '../drills/attemptHistory'
-import { INDIAN_HATCHBACK } from '../sim/vehicle'
+import { getActiveVehicleProfile, type Gear } from '../sim/vehicle'
+import { formatSpeed } from '../sim/config'
+import { computePipLayout } from '../sim/pipLayout'
+import { playPassSound } from '../sim/audio'
+import type { CoachingInstruction } from '../drills/DrivingDrill'
 import type { RoadLaneCount } from '../sim/road'
+import { OnboardingOverlay } from './OnboardingOverlay'
+import { SetupModal } from './SetupModal'
+
+const ALL_DRILLS = [ParallelParkingDrill, ...ManeuverDrills, FreeDriveDrill]
+
+const STEER_PRESETS: { label: string; keyHint: string; value: number; title: string }[] = [
+  { label: 'Full', keyHint: '1', value: 1, title: 'Full left (1)' },
+  { label: '1', keyHint: '2', value: 0.67, title: 'Left 1 turn (2)' },
+  { label: '½', keyHint: '3', value: 0.33, title: 'Left 1/2 turn (3)' },
+  { label: 'Center', keyHint: '4', value: 0, title: 'Center wheel (4)' },
+  { label: '½', keyHint: '5', value: -0.33, title: 'Right 1/2 turn (5)' },
+  { label: '1', keyHint: '6', value: -0.67, title: 'Right 1 turn (6)' },
+  { label: 'Full', keyHint: '7', value: -1, title: 'Full right (7)' },
+]
 
 interface Props {
   onExit: () => void
 }
 
 export default function Simulator({ onExit }: Props) {
-  useKeyboardControls()
-
   const speedKmh = useUI((s) => s.speedKmh)
   const steeringDeg = useUI((s) => s.steeringDeg)
   const gear = useUI((s) => s.gear)
   const brake = useUI((s) => s.brake)
+  const brakeLatched = useUI((s) => s.brakeLatched)
   const reverse = useUI((s) => s.reverse)
   const camera = useUI((s) => s.camera)
   const mode = useUI((s) => s.mode)
+  const units = useUI((s) => s.units)
+  const aids = useUI((s) => s.aids)
+  const soundEnabled = useUI((s) => s.soundEnabled)
   const result = useUI((s) => s.result)
   const collisionCount = useUI((s) => s.collisionCount)
   const correctionCount = useUI((s) => s.correctionCount)
+  const gearShifts = useUI((s) => s.gearShifts)
   const curbDistM = useUI((s) => s.curbDistM)
+  const minSensorM = useUI((s) => s.minSensorM)
+  const sensors = useUI((s) => s.sensors)
   const timeSec = useUI((s) => s.timeSec)
+  const stepIndex = useUI((s) => s.stepIndex)
   const sceneRevision = useUI((s) => s.sceneRevision)
+  const roadLanes = useUI((s) => s.roadLanes)
+  const controlPanelOpen = useUI((s) => s.controlPanelOpen)
+  const stepsOpen = useUI((s) => s.stepsOpen)
+
   const cycleCamera = useUI((s) => s.cycleCamera)
+  const setCamera = useUI((s) => s.setCamera)
   const requestReset = useUI((s) => s.requestReset)
   const setResult = useUI((s) => s.setResult)
-  const roadLanes = useUI((s) => s.roadLanes)
   const setRoadLanes = useUI((s) => s.setRoadLanes)
+  const setMode = useUI((s) => s.setMode)
+  const setSetupOpen = useUI((s) => s.setSetupOpen)
+  const setControlPanelOpen = useUI((s) => s.setControlPanelOpen)
+  const setStepsOpen = useUI((s) => s.setStepsOpen)
+  const toggleSound = useUI((s) => s.toggleSound)
   void sceneRevision
 
   const handleReset = useCallback(() => requestReset(), [requestReset])
   const handleCamera = useCallback(() => cycleCamera(), [cycleCamera])
-  const reversing = gear === 'R' || reverse
+
   const handleFinish = useCallback(() => {
     const drill = getActiveDrill()
     if (drill.id === 'free-drive') return
     const attemptResult = drill.evaluate(sim.vehicle)
     sim.completion = attemptResult
     setResult(attemptResult)
+    if (attemptResult.passed && useUI.getState().soundEnabled) {
+      playPassSound()
+    }
     saveAttempt({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       drillId: drill.id,
@@ -58,351 +96,677 @@ export default function Simulator({ onExit }: Props) {
     })
   }, [setResult])
 
-  const gearColor: Record<string, string> = {
-    P: 'bg-zinc-500',
-    R: 'bg-rose-500',
-    N: 'bg-zinc-400',
-    D: 'bg-emerald-500',
-  }
+  useKeyboardControls(handleFinish)
+
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    h: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }))
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight })
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const pipRects = useMemo(
+    () =>
+      computePipLayout({
+        width: viewport.w,
+        height: viewport.h,
+        camera,
+        gear,
+        mode,
+        aids,
+      }),
+    [viewport.w, viewport.h, camera, gear, mode, aids],
+  )
+
+  const isMobile = viewport.w < 768
+  const isDriver = camera === 'driver'
+  const leftPip = pipRects.find((r) => r.id === 'leftMirror')
+  const rightPip = pipRects.find((r) => r.id === 'rightMirror')
+  const topCornerY = isDriver
+    ? (isMobile ? (leftPip ? leftPip.y + leftPip.h + 6 : 74) : (leftPip ? leftPip.y + leftPip.h + 10 : 166))
+    : 12
+  const topRightY = isDriver
+    ? (isMobile ? (rightPip ? rightPip.y + rightPip.h + 6 : 74) : (rightPip ? rightPip.y + rightPip.h + 10 : 166))
+    : 12
+
+  const bannerTopY = isMobile
+    ? topCornerY + 42
+    : isDriver
+      ? 154
+      : 58
+
+  const reversing = gear === 'R' || reverse
+  const speedDisplay = formatSpeed(speedKmh, units)
+  const activeDrill = getActiveDrill()
+  const steps = activeDrill.getSteps?.() ?? []
 
   return (
     <div
-      className="fixed inset-0"
+      className="fixed inset-0 select-none overflow-hidden bg-slate-950"
       data-testid="simulator-root"
       data-vehicle-x={sim.vehicle.x.toFixed(3)}
       data-vehicle-z={sim.vehicle.z.toFixed(3)}
       data-vehicle-gear={sim.vehicle.gear}
       data-vehicle-speed={sim.vehicle.velocity.toFixed(3)}
     >
+      {/* 3D Viewport */}
       <div className="absolute inset-0">
         <Scene />
       </div>
 
-      <OnboardingOverlay />
-
-      <div className="pointer-events-none absolute top-0 left-0 right-0 flex flex-col gap-2 p-2 sm:flex-row sm:items-start sm:justify-between sm:p-4">
-        <div className="pointer-events-auto flex min-w-0 items-center gap-2 sm:gap-3">
-          <button
-            onClick={onExit}
-            className="rounded-lg bg-black/60 px-2.5 py-2 text-sm font-medium text-white backdrop-blur hover:bg-black/80 sm:px-3"
-            aria-label="Back to home"
+      {/* Subtle PiP Frame Labels aligned with WebGL render targets */}
+      <div className="pointer-events-none absolute inset-0 z-10">
+        {pipRects.map((rect) => (
+          <div
+            key={rect.id}
+            style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
+            className="absolute"
           >
-            <span aria-hidden="true">←</span><span className="hidden sm:inline"> Home</span>
-          </button>
-          <div className="hidden rounded-lg bg-black/60 px-3 py-2 text-sm text-white/90 backdrop-blur lg:block">
-            <div className="font-semibold leading-tight">Practice Parking</div>
-            <div className="text-[11px] text-white/60 leading-tight">
-              India · RHD · Left-side traffic · Metric
-            </div>
+            <span className="absolute bottom-1.5 left-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-white/90 backdrop-blur-sm">
+              {rect.label}
+            </span>
           </div>
-          <DrillSelector />
-          <label className="flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-[11px] text-white/80 backdrop-blur">
-            <span className="hidden sm:inline">Road</span>
+        ))}
+      </div>
+
+      {/* Top-Left Control Panel Pill + Quick Selectors */}
+      <div
+        style={{ top: topCornerY, left: isMobile ? 8 : 16 }}
+        className="pointer-events-auto absolute z-30 flex flex-col items-start gap-2"
+      >
+        <div className="flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-1 rounded-xl border border-white/15 bg-slate-950/95 p-1 text-white shadow-xl backdrop-blur-md sm:gap-1.5">
+          <button
+            type="button"
+            onClick={() => setControlPanelOpen(!controlPanelOpen)}
+            aria-expanded={controlPanelOpen}
+            className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
+              controlPanelOpen ? 'bg-emerald-400 text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            {controlPanelOpen ? '▾ Panel' : '▸ Panel'}
+          </button>
+
+          <select
+            aria-label="Choose driving drill"
+            value={sim.drillId}
+            onChange={(e) => setActiveDrill(e.target.value)}
+            className="max-w-28 truncate rounded-lg bg-white/10 px-1.5 py-1.5 text-[11px] font-semibold text-white outline-none hover:bg-white/15 sm:max-w-44 sm:px-2 sm:text-xs"
+          >
+            {ALL_DRILLS.map((drill) => (
+              <option key={drill.id} value={drill.id} className="bg-slate-900">
+                {drill.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="hidden rounded-lg bg-white/10 p-0.5 sm:flex" role="group" aria-label="Driving mode">
+            {(['practice', 'exam'] as const).map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                aria-pressed={mode === opt}
+                onClick={() => setMode(opt)}
+                className={`rounded-md px-2 py-1 text-[11px] font-semibold capitalize transition ${
+                  mode === opt ? 'bg-emerald-400 text-slate-950' : 'text-white/75 hover:text-white'
+                }`}
+              >
+                {opt}
+              </button>
+            ))}
+          </div>
+
+          {sim.drillId === 'free-drive' && (
             <select
               aria-label="Road lanes"
               value={roadLanes}
-              onChange={(event) => {
-                const lanes = Number(event.target.value) as RoadLaneCount
-                setRoadLanes(lanes)
+              onChange={(e) => {
+                setRoadLanes(Number(e.target.value) as RoadLaneCount)
                 requestReset()
               }}
-              className="bg-transparent font-semibold text-white outline-none"
+              className="rounded-lg bg-white/10 px-1.5 py-1.5 text-[11px] font-semibold text-white outline-none"
             >
               <option value="1" className="bg-slate-900">1 lane</option>
               <option value="2" className="bg-slate-900">2 lanes</option>
               <option value="4" className="bg-slate-900">4 lanes</option>
               <option value="6" className="bg-slate-900">6 lanes</option>
             </select>
-          </label>
+          )}
         </div>
 
-        <div className="pointer-events-auto flex justify-end gap-1 sm:gap-2">
-          {sim.drillId !== 'free-drive' && (
+        {/* Expandable Control Panel Drawer */}
+        {controlPanelOpen && (
+          <div className="w-72 rounded-xl border border-white/20 bg-slate-950/95 p-3 text-xs text-white shadow-2xl backdrop-blur-md sm:w-80">
+            <div className="grid grid-cols-3 gap-2 border-b border-white/10 pb-2.5">
+              <StatChip label="Time" value={`${timeSec.toFixed(1)}s`} />
+              <StatChip label="Hits" value={String(collisionCount)} alert={collisionCount > 0} />
+              <StatChip label="Shifts" value={String(gearShifts)} />
+              <StatChip label="Corrections" value={String(correctionCount)} />
+              <StatChip label="Curb" value={Number.isFinite(curbDistM) && curbDistM < 90 ? `${(curbDistM * 100).toFixed(0)}cm` : '--'} />
+              <StatChip label="Closest" value={minSensorM < 2.4 ? `${(minSensorM * 100).toFixed(0)}cm` : 'Clear'} />
+            </div>
+
+            <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setControlPanelOpen(false)
+                  setSetupOpen(true)
+                }}
+                className="rounded-lg bg-emerald-400/20 px-2.5 py-2 font-semibold text-emerald-300 ring-1 ring-emerald-400/30 hover:bg-emerald-400/30"
+              >
+                ⚙ Drills &amp; Settings
+              </button>
+              <button
+                type="button"
+                onClick={toggleSound}
+                className="rounded-lg bg-white/10 px-2.5 py-2 font-semibold hover:bg-white/15"
+              >
+                {soundEnabled ? '🔊 Sound On' : '🔇 Sound Off'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode(mode === 'practice' ? 'exam' : 'practice')}
+                className="rounded-lg bg-white/10 px-2.5 py-2 font-semibold capitalize hover:bg-white/15"
+              >
+                Hints: {mode}
+              </button>
+              <button
+                type="button"
+                onClick={onExit}
+                aria-label="Back to home"
+                className="rounded-lg bg-white/10 px-2.5 py-2 font-semibold hover:bg-white/15"
+              >
+                ← Home
+              </button>
+            </div>
+
+            <div className="mt-2.5 border-t border-white/10 pt-2 text-[11px] text-white/65">
+              <div className="mb-1 font-semibold text-white/85">Shortcuts</div>
+              <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+                <span><kbd className="font-mono text-white">W/S</kbd> Throttle / Brake</span>
+                <span><kbd className="font-mono text-white">A/D</kbd> Steer</span>
+                <span><kbd className="font-mono text-white">1–7</kbd> Steering presets</span>
+                <span><kbd className="font-mono text-white">R / P</kbd> Reverse / Park</span>
+                <span><kbd className="font-mono text-white">C / T</kbd> Camera / Reset</span>
+                <span><kbd className="font-mono text-white">Drag</kbd> Look around (1P)</span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Top-Right Steps Checklist Toggle */}
+      <div
+        style={{ top: topRightY, right: isMobile ? 8 : 16 }}
+        className="pointer-events-auto absolute z-30 flex flex-col items-end gap-2"
+      >
+        <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-slate-950/95 p-1 shadow-xl backdrop-blur-md sm:gap-1.5">
+          {!controlPanelOpen && (
             <button
-              onClick={handleFinish}
-              className="rounded-lg bg-emerald-400 px-2.5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300 sm:px-3"
-              title="Submit this manoeuvre"
-              aria-label="Finish manoeuvre"
+              type="button"
+              onClick={onExit}
+              aria-label="Back to home"
+              className="hidden rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/90 hover:bg-white/20 sm:inline-flex"
             >
-              <span className="sm:hidden" aria-hidden="true">✓</span><span className="hidden sm:inline">Finish</span>
+              ← Home
             </button>
           )}
           <button
-            onClick={handleCamera}
-            disabled={mode === 'exam'}
-            className="rounded-lg bg-black/60 px-2.5 py-2 text-sm text-white backdrop-blur hover:bg-black/80 sm:px-3"
-            title={mode === 'exam' ? 'Driver view is fixed in Exam mode' : reversing ? 'Cycle Driver, Top, Chase and Reverse cameras (C)' : 'Cycle Driver, Top and Chase cameras (C)'}
-            aria-label={`Camera: ${camera}`}
+            type="button"
+            onClick={() => setSetupOpen(true)}
+            className="rounded-lg bg-white/10 px-2 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-white/20 sm:px-2.5 sm:text-xs"
           >
-            <span aria-hidden="true">📷</span><span className="hidden sm:inline"> {camera === 'driver' ? 'Driver' : camera === 'top' ? 'Top' : camera === 'chase' ? 'Chase' : 'Reverse'}</span>
+            ⚙ <span className="hidden sm:inline">Setup</span>
           </button>
-          <button
-            onClick={handleReset}
-            className="rounded-lg bg-rose-600/90 px-2.5 py-2 text-sm font-semibold text-white backdrop-blur hover:bg-rose-600 sm:px-3"
-            title="Reset (T)"
-            aria-label="Reset attempt"
-          >
-            ↺ <span className="hidden sm:inline">Reset</span>
-          </button>
+          {steps.length > 0 && mode === 'practice' && (
+            <button
+              type="button"
+              onClick={() => setStepsOpen(!stepsOpen)}
+              aria-expanded={stepsOpen}
+              className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
+                stepsOpen ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
+            >
+              {stepsOpen ? '▾ Steps' : `▸ Steps (${Math.min(stepIndex + 1, steps.length)}/${steps.length})`}
+            </button>
+          )}
         </div>
+
+        {stepsOpen && steps.length > 0 && mode === 'practice' && (
+          <ol className="w-72 space-y-1.5 rounded-xl border border-white/20 bg-slate-950/95 p-3 text-xs text-white shadow-2xl backdrop-blur-md sm:w-80">
+            {steps.map((text, idx) => {
+              const active = idx === stepIndex
+              const done = idx < stepIndex
+              return (
+                <li
+                  key={idx}
+                  className={`rounded-lg px-2.5 py-1.5 leading-snug ${
+                    active
+                      ? 'bg-amber-400 font-semibold text-slate-950'
+                      : done
+                        ? 'bg-emerald-500/20 text-emerald-200 line-through'
+                        : 'bg-white/10 text-white/90'
+                  }`}
+                >
+                  {idx + 1}. {text}
+                </li>
+              )
+            })}
+          </ol>
+        )}
       </div>
 
-      <div className="pointer-events-none absolute bottom-4 left-4 hidden items-end gap-3 sm:flex">
-        <Gauge
-          label="Speed"
-          value={speedKmh.toFixed(0)}
-          unit="km/h"
-          big
-        />
-        <Gauge label="Steering" value={steeringDeg.toFixed(0) + '°'} unit="" />
-        <GearIndicator gear={gear} className={gearColor[gear]} />
-        {brake && (
-          <div className="rounded-lg bg-rose-600/90 px-3 py-2 text-xs font-bold text-white">
-            BRAKE
-          </div>
+      {/* Right-Edge Floating Camera, Top-View Toggle, Finish & Reset Buttons */}
+      {!stepsOpen && (
+      <div className="pointer-events-auto absolute right-2 top-[44%] z-20 flex -translate-y-1/2 flex-col items-end gap-2 sm:right-4">
+        <button
+          type="button"
+          disabled={mode === 'exam'}
+          onClick={() => setCamera(camera === 'top' ? 'driver' : 'top')}
+          className={`flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur transition disabled:opacity-40 ${
+            camera === 'top' ? 'bg-emerald-400 text-slate-950' : 'bg-slate-950/85 text-white hover:bg-slate-900'
+          }`}
+          title="Quick toggle Top View / Cockpit"
+        >
+          <span>🗺</span>
+          <span className="hidden sm:inline">{camera === 'top' ? 'Cockpit' : 'Top View'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleCamera}
+          disabled={mode === 'exam'}
+          aria-label={`Camera: ${camera}`}
+          title={mode === 'exam' ? 'Driver view locked in Exam mode' : reversing ? 'Cycle Driver, Top, Chase & Reverse (C)' : 'Cycle Driver, Top & Chase (C)'}
+          className="flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/85 px-3 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur hover:bg-slate-900 disabled:opacity-40"
+        >
+          <span>📷</span>
+          <span className="hidden sm:inline capitalize">{camera === 'driver' ? '1st Person' : camera}</span>
+        </button>
+
+        {sim.drillId !== 'free-drive' && (
+          <button
+            type="button"
+            onClick={handleFinish}
+            aria-label="Finish manoeuvre"
+            title="Check how you parked (Enter or P)"
+            className="flex items-center gap-1.5 rounded-full bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 shadow-lg hover:bg-emerald-300"
+          >
+            <span>✓</span>
+            <span className="hidden sm:inline">Finish</span>
+          </button>
         )}
-        {reverse && (
-          <div className="rounded-lg bg-sky-600/90 px-3 py-2 text-xs font-bold text-white">
-            REVERSE
-          </div>
-        )}
+
+        <button
+          type="button"
+          onClick={handleReset}
+          aria-label="Reset attempt"
+          title="Reset drill (T)"
+          className="flex items-center gap-1.5 rounded-full bg-rose-600/95 px-3 py-2 text-xs font-semibold text-white shadow-lg hover:bg-rose-500"
+        >
+          <span>↺</span>
+          <span className="hidden sm:inline">Reset</span>
+        </button>
       </div>
-
-      <SteeringWheelControl />
-
-      {mode === 'practice' && (
-        <DrivingStats collisionCount={collisionCount} correctionCount={correctionCount} curbDistM={curbDistM} timeSec={timeSec} />
       )}
 
-      <div className="pointer-events-none absolute bottom-4 right-4 hidden rounded-xl bg-black/60 p-3 text-xs text-white/85 backdrop-blur sm:block">
-        <div className="mb-2 font-semibold text-white">Controls</div>
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-          <Hint k="W / ↑" v="Accelerate" />
-          <Hint k="S / ↓" v="Brake" />
-          <Hint k="A / ←" v="Steer left" />
-          <Hint k="D / →" v="Steer right" />
-          <Hint k="Space" v="Brake" />
-          <Hint k="R" v="Toggle Drive / Reverse" />
-          <Hint k="T" v="Reset" />
-          <Hint k="C" v="Camera" />
-          <Hint k="Gear selector" v="P / R / N / D" />
+      {/* Top-Center Coaching Banner */}
+      <CoachingBanner topY={bannerTopY} />
+
+      {/* Bottom-Left Speed & Ultrasonic Proximity Radar */}
+      <div className="pointer-events-none absolute bottom-3 left-3 z-20 hidden items-end gap-2.5 sm:flex sm:bottom-4 sm:left-4">
+        <div className="rounded-xl border border-white/15 bg-slate-950/95 px-3.5 py-2.5 text-white shadow-xl backdrop-blur">
+          <div className="font-mono text-2xl font-bold leading-none">{speedDisplay.value}</div>
+          <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/55">
+            {speedDisplay.unit}
+          </div>
         </div>
+
+        {mode === 'practice' && aids.parkingSensor && (
+          <UltrasonicRadar sensors={sensors} minSensorM={minSensorM} />
+        )}
       </div>
 
-      <TouchControls />
-      <CoachingBanner />
+      {/* Mobile Speed Pill — sits above bottom console on left, never behind wheel */}
+      <div className="pointer-events-none fixed bottom-[8.25rem] left-2 z-20 rounded-lg border border-white/15 bg-slate-950/95 px-2 py-1 font-mono text-[11px] text-white sm:hidden">
+        {speedDisplay.value} {speedDisplay.unit} · {steeringDeg.toFixed(0)}°
+      </div>
+
+      {/* Bottom-Center Driver Console: Wheel + 1-7 Presets + Throttle/Brake + PRND */}
+      <div className="pointer-events-none fixed bottom-2 left-1/2 z-20 flex max-w-[calc(100vw-8px)] -translate-x-1/2 items-end gap-1.5 sm:bottom-3 sm:gap-4">
+        <SteeringWheelControl showPresets={aids.steeringPresets} />
+        <PedalsAndShifter
+          gear={gear}
+          brake={brake}
+          brakeLatched={brakeLatched}
+          onFinish={handleFinish}
+        />
+      </div>
+
+      <OnboardingOverlay />
+      <SetupModal />
       <AttemptResult result={result} onFinish={handleFinish} />
     </div>
   )
 }
 
-function DrivingStats({ collisionCount, correctionCount, curbDistM, timeSec }: { collisionCount: number; correctionCount: number; curbDistM: number; timeSec: number }) {
-  const [expanded, setExpanded] = useState(false)
+function StatChip({ label, value, alert = false }: { label: string; value: string; alert?: boolean }) {
   return (
-    <div className="pointer-events-auto absolute bottom-24 left-4 z-20 text-white sm:bottom-24">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-label="Driving stats"
-        onClick={() => setExpanded((value) => !value)}
-        className="rounded-lg border border-white/15 bg-black/70 px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur hover:bg-black/80"
-      >
-        {expanded ? 'Hide stats' : `Stats · ${collisionCount} contacts · ${correctionCount} corrections`}
-      </button>
-      {expanded && (
-        <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-lg border border-white/10 bg-black/75 p-2 text-xs shadow-xl backdrop-blur">
-          <Metric label="Contacts" value={String(collisionCount)} />
-          <Metric label="Corrections" value={String(correctionCount)} />
-          <Metric label="Curb" value={Number.isFinite(curbDistM) ? `${curbDistM.toFixed(2)} m` : '--'} />
-          <Metric label="Time" value={`${timeSec.toFixed(1)} s`} />
-        </div>
-      )}
+    <div className="rounded-lg bg-white/5 px-2 py-1.5">
+      <div className="text-[9px] uppercase tracking-wider text-white/50">{label}</div>
+      <div className={`font-mono text-xs font-bold ${alert ? 'text-rose-400' : 'text-white'}`}>{value}</div>
     </div>
   )
 }
 
-function CoachingBanner() {
+function UltrasonicRadar({
+  sensors,
+  minSensorM,
+}: {
+  sensors: ReturnType<typeof useUI.getState>['sensors']
+  minSensorM: number
+}) {
+  const zoneColor = (d: number) =>
+    d < 0.35 ? '#ef4444' : d < 0.85 ? '#facc15' : d < 1.5 ? '#22c55e' : '#334155'
+
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-slate-950/95 px-2.5 py-2 text-white shadow-xl backdrop-blur">
+      <svg width="36" height="54" viewBox="0 0 36 54" aria-label="Parking sensors">
+        {/* Front arcs */}
+        <path d="M5 9 Q10 4 14 4" fill="none" stroke={zoneColor(sensors.frontLeft)} strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M15 3.5 L21 3.5" fill="none" stroke={zoneColor(sensors.frontCenter)} strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M22 4 Q26 4 31 9" fill="none" stroke={zoneColor(sensors.frontRight)} strokeWidth="2.5" strokeLinecap="round" />
+        {/* Car silhouette */}
+        <rect x="9" y="10" width="18" height="34" rx="4" fill="#1e293b" stroke="#64748b" strokeWidth="1.2" />
+        {/* Rear arcs */}
+        <path d="M5 45 Q10 50 14 50" fill="none" stroke={zoneColor(sensors.rearLeft)} strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M15 50.5 L21 50.5" fill="none" stroke={zoneColor(sensors.rearCenter)} strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M22 50 Q26 50 31 45" fill="none" stroke={zoneColor(sensors.rearRight)} strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+      <div>
+        <div className="text-[9px] uppercase tracking-wider text-white/50">Sensor</div>
+        <div className={`font-mono text-xs font-bold ${minSensorM < 0.4 ? 'text-rose-400' : minSensorM < 1.0 ? 'text-amber-300' : 'text-emerald-300'}`}>
+          {minSensorM < 2.4 ? `${(minSensorM * 100).toFixed(0)} cm` : 'Clear'}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function CoachingBanner({ topY }: { topY: number }) {
   const [instruction, setInstruction] = useState<CoachingInstruction | null>(null)
-  const mode = useUI((state) => state.mode)
-  const revision = useUI((state) => state.sceneRevision)
+  const mode = useUI((s) => s.mode)
+  const coachCalls = useUI((s) => s.aids.coachCalls)
+  const revision = useUI((s) => s.sceneRevision)
+
   useEffect(() => {
-    const check = () => {
-      setInstruction(getActiveDrill().getCoaching(sim.vehicle))
-    }
+    const check = () => setInstruction(getActiveDrill().getCoaching(sim.vehicle))
     check()
-    const interval = window.setInterval(check, 500)
+    const interval = window.setInterval(check, 250)
     return () => clearInterval(interval)
   }, [revision])
-  if (mode === 'exam' || !instruction) return null
+
+  if (mode === 'exam' || !coachCalls || !instruction) return null
+  const isWarning = Boolean(instruction.warning)
+
   return (
-    <div className="pointer-events-none absolute top-28 left-1/2 w-full max-w-2xl -translate-x-1/2 px-3 sm:top-16 sm:px-4">
-      <div className="rounded-xl bg-black/70 px-4 py-3 text-sm text-white backdrop-blur">
-        <div className="font-semibold text-emerald-300">
-          {instruction.when && <span className="mr-2 text-[10px] uppercase tracking-wide text-emerald-200/60">{instruction.when}</span>}
-          🧭 {instruction.what}
-        </div>
+    <div
+      style={{ top: topY }}
+      className="pointer-events-none absolute left-1/2 z-20 w-[calc(100%-1rem)] max-w-lg -translate-x-1/2 px-1"
+    >
+      <div
+        className={`rounded-xl px-4 py-2.5 text-center shadow-xl ${
+          isWarning
+            ? 'border border-rose-300/60 bg-rose-500 text-white'
+            : 'bg-amber-400 text-slate-950'
+        }`}
+      >
+        <div className="text-xs font-bold leading-snug sm:text-sm">{instruction.what}</div>
         {instruction.why && (
-          <div className="mt-1 text-xs text-white/60">{instruction.why}</div>
+          <div className={`mt-0.5 text-[11px] font-medium ${isWarning ? 'text-rose-100' : 'text-slate-800/80'}`}>
+            {instruction.why}
+          </div>
         )}
       </div>
     </div>
   )
 }
 
-function TouchControls() {
-  const gear = useUI((state) => state.gear)
-  const speed = useUI((state) => state.speedKmh)
-  const steering = useUI((state) => state.steeringDeg)
-  const gears: Array<'P' | 'R' | 'N' | 'D'> = ['P', 'R', 'N', 'D']
-
-  const setAction = (action: 'left' | 'right' | 'accelerator' | 'brake', pressed: boolean) => {
-    const value = pressed ? 1 : 0
-    if (action === 'left') input.touch.steer = value
-    if (action === 'right') input.touch.steer = -value
-    if (action === 'accelerator') input.touch.accelerator = value
-    if (action === 'brake') input.touch.brake = value
-  }
-
-  const holdProps = (action: 'left' | 'right' | 'accelerator' | 'brake') => ({
-    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
-      event.preventDefault()
-      event.currentTarget.setPointerCapture(event.pointerId)
-      setAction(action, true)
-    },
-    onPointerUp: () => setAction(action, false),
-    onPointerCancel: () => setAction(action, false),
-    onLostPointerCapture: () => setAction(action, false),
-  })
-
-  const buttonClass = 'touch-none select-none rounded-lg border border-white/20 bg-black/65 font-semibold text-white shadow-lg backdrop-blur active:bg-emerald-400 active:text-slate-950'
-  return (
-    <>
-      <div className="pointer-events-none fixed bottom-28 left-1/2 z-20 -translate-x-1/2 rounded-md bg-black/65 px-2 py-1 font-mono text-xs text-white sm:hidden">
-        {speed.toFixed(0)} km/h · {steering.toFixed(0)}°
-      </div>
-      <div className="pointer-events-auto fixed bottom-4 right-4 z-20 flex gap-2 sm:hidden">
-        <button aria-label="Accelerate" className={`${buttonClass} h-14 w-14 text-xs`} {...holdProps('accelerator')}>GO</button>
-        <button aria-label="Brake" className={`${buttonClass} h-14 w-14 text-[10px]`} {...holdProps('brake')}>BRAKE</button>
-        <button aria-label="Brake" className={`${buttonClass} h-14 w-14 text-[10px]`} {...holdProps('brake')}>STOP</button>
-      </div>
-      <div className="pointer-events-auto fixed bottom-[4.75rem] right-4 z-20 flex gap-1 rounded-lg bg-black/65 p-1 backdrop-blur sm:bottom-40" role="group" aria-label="Gear selector">
-        {gears.map((value) => (
-          <button
-            key={value}
-            type="button"
-            aria-label={`Select gear ${value}`}
-            aria-pressed={gear === value}
-            onClick={() => {
-              requestGearChange(value)
-            }}
-            className={`h-7 w-7 rounded text-xs font-bold sm:h-9 sm:w-9 sm:text-sm ${gear === value ? 'bg-emerald-300 text-slate-950' : 'text-white/70'}`}
-          >
-            {value}
-          </button>
-        ))}
-      </div>
-    </>
-  )
-}
-
-function SteeringWheelControl() {
-  const steeringDeg = useUI((state) => state.steeringDeg)
+function SteeringWheelControl({ showPresets }: { showPresets: boolean }) {
+  const steeringDeg = useUI((s) => s.steeringDeg)
+  const heldPreset = useUI((s) => s.heldSteerPreset)
+  const setHeldSteer = useUI((s) => s.setHeldSteer)
   const drag = useRef<{ startX: number; startSteer: number } | null>(null)
-  const steeringLimit = INDIAN_HATCHBACK.maxSteeringAngleDeg
+  const profile = getActiveVehicleProfile()
+  const steeringLimit = profile.maxSteeringAngleDeg
   const steeringFraction = Math.max(-1, Math.min(1, steeringDeg / steeringLimit))
-  const wheelRotationDeg = steeringDeg * INDIAN_HATCHBACK.steeringWheelRatio
-  const steeringLabel = Math.abs(steeringFraction) < 0.08 ? 'Center' : `${steeringFraction < 0 ? 'Left' : 'Right'} ${Math.round(Math.abs(steeringFraction) * 100)}%`
+  const wheelRotationDeg = steeringDeg * profile.steeringWheelRatio
+  const turns = Math.abs(wheelRotationDeg) / 360
+
+  const steeringLabel =
+    turns < 0.06
+      ? 'Center'
+      : `${steeringFraction > 0 ? 'L' : 'R'} ${turns.toFixed(1)} turns`
 
   const updateFromPointer = (event: React.PointerEvent<SVGSVGElement>) => {
     if (!drag.current) return
-    // A longer, progressive drag makes the wheel calmer around centre while
-    // still reaching full lock across the control surface.
-    const raw = (event.clientX - drag.current.startX) / 150
-    const deadZone = 0.045
-    const shaped = Math.abs(raw) < deadZone ? 0 : Math.sign(raw) * ((Math.abs(raw) - deadZone) / (1 - deadZone))
-    input.touch.steer = Math.max(-1, Math.min(1, drag.current.startSteer + shaped))
+    // Dragging right steers right (negative steering angle), dragging left steers left (+).
+    const delta = -(event.clientX - drag.current.startX) / 115
+    const next = Math.max(-1, Math.min(1, drag.current.startSteer + delta))
+    setHeldSteer(Math.abs(next) < 0.04 ? null : next, false)
   }
 
   const endDrag = () => {
     drag.current = null
-    input.touch.steer = 0
+    // Note: intentionally holds the wheel lock angle when released, matching parkingpractice.com!
   }
 
   return (
-    <div className="pointer-events-auto absolute bottom-32 left-2 z-20 flex h-[214px] w-[214px] flex-col items-center select-none sm:bottom-32 sm:left-4 sm:h-[224px] sm:w-[224px]">
-      <svg
-        viewBox="0 0 220 220"
-        role="slider"
-        aria-label="Steering wheel"
-        aria-valuemin={-steeringLimit}
-        aria-valuemax={steeringLimit}
-        aria-valuenow={Math.round(steeringDeg)}
-        aria-valuetext={`${steeringLabel}, ${Math.round(Math.abs(steeringFraction) * 100)}% lock`}
-        tabIndex={0}
-        onPointerDown={(event) => {
-          event.preventDefault()
-          event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = { startX: event.clientX, startSteer: input.touch.steer }
-        }}
-        onPointerMove={updateFromPointer}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onLostPointerCapture={endDrag}
-        className="h-full w-full touch-none overflow-visible"
-      >
-        <defs>
-          <radialGradient id="wheel-hub" cx="35%" cy="30%">
-            <stop offset="0" stopColor="#667078" />
-            <stop offset="0.45" stopColor="#20262b" />
-            <stop offset="1" stopColor="#07090b" />
-          </radialGradient>
-          <linearGradient id="wheel-rim" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#596168" />
-            <stop offset="0.18" stopColor="#111519" />
-            <stop offset="0.55" stopColor="#020304" />
-            <stop offset="0.85" stopColor="#3e464d" />
-            <stop offset="1" stopColor="#080a0c" />
-          </linearGradient>
-        </defs>
+    <div className="pointer-events-auto flex flex-col items-center">
+      {showPresets && (
+        <div className="mb-1 flex items-center gap-0.5 rounded-full border border-white/15 bg-slate-950/95 px-1 py-0.5 shadow-lg backdrop-blur sm:gap-1 sm:px-1.5 sm:py-1">
+          {STEER_PRESETS.map((preset) => {
+            const currentVal = heldPreset ?? 0
+            const active =
+              preset.value === 0
+                ? Math.abs(currentVal) < 0.05 && Math.abs(steeringFraction) < 0.08
+                : Math.abs(currentVal - preset.value) < 0.1
+            return (
+              <button
+                key={preset.keyHint}
+                type="button"
+                title={preset.title}
+                onClick={() => setHeldSteer(preset.value === 0 ? null : preset.value)}
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold transition sm:px-2.5 sm:text-[11px] ${
+                  active
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-white/5 text-white/80 hover:bg-white/15'
+                }`}
+              >
+                {preset.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
-        {/* Stationary indicators */}
-        <path d="M42 53 A83 83 0 0 1 178 53" fill="none" stroke="#26313a" strokeWidth="13" strokeLinecap="round" />
-        <path d="M42 53 A83 83 0 0 1 178 53" fill="none" stroke="#4b6f9b" strokeWidth="1.5" strokeDasharray="2 13" opacity=".9" />
-        <path d="M23 85 L35 89 M197 85 L185 89" stroke="#f1f4f6" strokeWidth="2" />
-        <path d="M19 114 L34 111 M201 114 L186 111" stroke="#f1f4f6" strokeWidth="2" />
-        <path d="M32 143 L43 136 M188 136 L199 143" stroke="#4c78ad" strokeWidth="9" strokeLinecap="round" />
-        <text x="110" y="15" textAnchor="middle" fill="#ffe46b" fontSize="11" fontWeight="700">CENTER</text>
-        <text x="20" y="151" textAnchor="middle" fill="#eaf1f6" fontSize="9" fontWeight="700" transform="rotate(-78 20 151)">FULL</text>
-        <text x="200" y="151" textAnchor="middle" fill="#eaf1f6" fontSize="9" fontWeight="700" transform="rotate(78 200 151)">FULL</text>
-
-        {/* One coherent rotating wheel artwork. */}
-        <g transform={`rotate(${wheelRotationDeg} 110 104)`}>
-          <circle cx="110" cy="104" r="70" fill="none" stroke="#030405" strokeWidth="22" />
-          <circle cx="110" cy="104" r="70" fill="none" stroke="url(#wheel-rim)" strokeWidth="16" />
-          <circle cx="110" cy="104" r="60" fill="none" stroke="#737b80" strokeOpacity=".35" strokeWidth="1.5" />
-          <path d="M110 96 L110 47 M102 108 L59 89 M118 108 L161 89" fill="none" stroke="#9da5aa" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M110 98 L110 154 M103 108 L65 91 M117 108 L155 91" fill="none" stroke="#252b30" strokeWidth="5" strokeLinecap="round" />
-          <circle cx="110" cy="104" r="25" fill="url(#wheel-hub)" stroke="#b0b7bb" strokeWidth="2" />
-          <circle cx="110" cy="104" r="19" fill="#151a1e" stroke="#535c62" strokeWidth="1" />
-          <path d="M110 32 L110 44" stroke="#ffdb32" strokeWidth="4" strokeLinecap="round" />
-        </g>
-      </svg>
-      <div className="pointer-events-none -mt-1 text-center text-[11px] font-bold uppercase tracking-wide text-amber-300">{steeringLabel}</div>
-      <div className="pointer-events-none mt-0.5 text-[10px] text-white/75">Drag to steer</div>
+      <div className="flex flex-col items-center rounded-2xl border border-white/15 bg-slate-950/95 px-2 py-1 backdrop-blur-md sm:px-3 sm:py-1.5">
+        <svg
+          viewBox="0 0 180 176"
+          role="slider"
+          aria-label="Steering wheel"
+          aria-valuemin={-steeringLimit}
+          aria-valuemax={steeringLimit}
+          aria-valuenow={Math.round(steeringDeg)}
+          aria-valuetext={`${steeringLabel}`}
+          tabIndex={0}
+          onPointerDown={(event) => {
+            event.preventDefault()
+            event.currentTarget.setPointerCapture(event.pointerId)
+            drag.current = {
+              startX: event.clientX,
+              startSteer: input.heldSteer ?? steeringFraction,
+            }
+          }}
+          onPointerMove={updateFromPointer}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
+          className="h-16 w-16 cursor-grab touch-none overflow-visible active:cursor-grabbing sm:h-28 sm:w-28"
+        >
+          <defs>
+            <linearGradient id="wheel-rim" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#64748b" />
+              <stop offset="0.3" stopColor="#0f172a" />
+              <stop offset="0.7" stopColor="#1e293b" />
+              <stop offset="1" stopColor="#020617" />
+            </linearGradient>
+          </defs>
+          <g transform={`rotate(${-wheelRotationDeg} 90 88)`}>
+            <circle cx="90" cy="88" r="62" fill="none" stroke="#020617" strokeWidth="20" />
+            <circle cx="90" cy="88" r="62" fill="none" stroke="url(#wheel-rim)" strokeWidth="14" />
+            <path
+              d="M90 82 L90 144 M82 88 L36 74 M98 88 L144 74"
+              fill="none"
+              stroke="#94a3b8"
+              strokeWidth="8"
+              strokeLinecap="round"
+            />
+            <circle cx="90" cy="88" r="21" fill="#1e293b" stroke="#64748b" strokeWidth="2" />
+            <path d="M90 22 L90 34" stroke="#facc15" strokeWidth="4.5" strokeLinecap="round" />
+          </g>
+        </svg>
+        <div className="text-[11px] font-bold text-amber-300">{steeringLabel}</div>
+        <div className="hidden text-[9px] text-white/55 sm:block">Drag to steer · holds lock</div>
+      </div>
     </div>
   )
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function PedalsAndShifter({
+  gear,
+  brake,
+  brakeLatched,
+  onFinish,
+}: {
+  gear: Gear
+  brake: boolean
+  brakeLatched: boolean
+  onFinish: () => void
+}) {
+  const setBrakeLatched = useUI((s) => s.setBrakeLatched)
+  const brakeDrag = useRef<{ startY: number; moved: boolean } | null>(null)
+  const gears: Gear[] = ['P', 'R', 'N', 'D']
+
+  const gearStyles: Record<Gear, string> = {
+    P: 'bg-amber-400 text-slate-950',
+    R: 'bg-rose-500 text-white',
+    N: 'bg-slate-400 text-slate-950',
+    D: 'bg-emerald-400 text-slate-950',
+  }
+
   return (
-    <div className="rounded-md bg-black/65 px-2.5 py-1.5 backdrop-blur">
-      <span className="mr-2 text-[10px] uppercase tracking-wide text-white/55">{label}</span>
-      <span className="font-mono text-xs font-semibold">{value}</span>
+    <div className="pointer-events-auto flex items-end gap-1 rounded-2xl border border-white/15 bg-slate-950/95 p-1.5 shadow-xl backdrop-blur-md sm:gap-2 sm:p-2">
+      {/* Throttle Pedal */}
+      <button
+        type="button"
+        aria-label="Accelerate"
+        onPointerDown={(e) => {
+          e.preventDefault()
+          e.currentTarget.setPointerCapture(e.pointerId)
+          if (input.brakeLatched) setBrakeLatched(false)
+          input.touch.accelerator = 1
+        }}
+        onPointerUp={() => { input.touch.accelerator = 0 }}
+        onPointerCancel={() => { input.touch.accelerator = 0 }}
+        onLostPointerCapture={() => { input.touch.accelerator = 0 }}
+        className="flex h-16 w-10 touch-none flex-col items-center justify-between rounded-xl border border-white/20 bg-slate-900 px-1 py-1.5 text-white transition active:scale-95 active:border-emerald-400 active:bg-emerald-400/20 sm:h-24 sm:w-14 sm:py-2"
+      >
+        <span className="text-[9px] font-mono text-white/50">W</span>
+        <span className="h-5 w-4 rounded bg-gradient-to-b from-slate-500 to-slate-700 ring-1 ring-white/20 sm:h-7 sm:w-5" />
+        <span className="text-[9px] font-semibold sm:text-[10px]">Throttle</span>
+      </button>
+
+      {/* Brake Pedal (Hold OR Push-up/Click to Latch) */}
+      <button
+        type="button"
+        aria-label={brakeLatched ? 'Brake: Applied. Pull down or click to release' : 'Brake: Released. Push up or hold to brake'}
+        aria-pressed={brakeLatched || brake}
+        onPointerDown={(e) => {
+          e.preventDefault()
+          e.currentTarget.setPointerCapture(e.pointerId)
+          input.touch.brake = 1
+          brakeDrag.current = { startY: e.clientY, moved: false }
+        }}
+        onPointerMove={(e) => {
+          if (!brakeDrag.current) return
+          const dy = e.clientY - brakeDrag.current.startY
+          if (dy < -18) {
+            brakeDrag.current.moved = true
+            setBrakeLatched(true)
+          } else if (dy > 18) {
+            brakeDrag.current.moved = true
+            setBrakeLatched(false)
+          }
+        }}
+        onPointerUp={() => {
+          input.touch.brake = 0
+          if (brakeDrag.current && !brakeDrag.current.moved) {
+            setBrakeLatched(!input.brakeLatched)
+          }
+          brakeDrag.current = null
+        }}
+        onPointerCancel={() => {
+          input.touch.brake = 0
+          brakeDrag.current = null
+        }}
+        className={`flex h-16 w-10 touch-none flex-col items-center justify-between rounded-xl border px-1 py-1.5 transition sm:h-24 sm:w-14 sm:py-2 ${
+          brakeLatched || brake
+            ? 'border-rose-400 bg-rose-500/25 text-rose-200'
+            : 'border-white/20 bg-slate-900 text-white hover:bg-slate-800'
+        }`}
+      >
+        <span className="text-[9px] font-mono opacity-60">{brakeLatched ? '▼' : '▲'}</span>
+        <span className={`h-4 w-6 rounded ring-1 sm:h-5 sm:w-8 ${brakeLatched || brake ? 'bg-rose-500 ring-rose-300' : 'bg-slate-600 ring-white/20'}`} />
+        <span className="text-[9px] font-semibold sm:text-[10px]">{brakeLatched ? 'Held' : 'Brake'}</span>
+      </button>
+
+      {/* PRND Console Shifter */}
+      <div className="flex flex-col gap-0.5 rounded-xl border border-white/15 bg-black/60 p-1 sm:gap-1" role="group" aria-label="Gear selector">
+        {gears.map((g) => (
+          <button
+            key={g}
+            type="button"
+            aria-label={`Select gear ${g}`}
+            aria-pressed={gear === g}
+            onClick={() => {
+              const ok = requestGearChange(g)
+              if (ok && g === 'P' && sim.drillId !== 'free-drive' && sim.time > 1.5 && !useUI.getState().result) {
+                onFinish()
+              }
+            }}
+            className={`flex h-5 w-7 items-center justify-center rounded-md text-[11px] font-bold transition sm:h-7 sm:w-9 sm:text-xs ${
+              gear === g ? gearStyles[g] : 'text-white/65 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            {g}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
 
-function AttemptResult({ result, onFinish }: { result: ReturnType<typeof getActiveDrill>['evaluate'] extends (...args: never[]) => infer R ? R | null : null; onFinish: () => void }) {
+function AttemptResult({
+  result,
+  onFinish,
+}: {
+  result: ReturnType<typeof getActiveDrill>['evaluate'] extends (...args: never[]) => infer R ? R | null : null
+  onFinish: () => void
+}) {
   const [history, setHistory] = useState<AttemptRecord[]>([])
   const mode = useUI((state) => state.mode)
   const requestReset = useUI((state) => state.requestReset)
@@ -417,46 +781,69 @@ function AttemptResult({ result, onFinish }: { result: ReturnType<typeof getActi
     setResult(null)
   }
 
+  const fmtCm = (m?: number) => (m === undefined || !Number.isFinite(m) ? '--' : `${(m * 100).toFixed(0)} cm`)
+  const m = result.metrics
+  const currentIdx = ALL_DRILLS.findIndex((d) => d.id === sim.drillId)
+  const nextDrill = ALL_DRILLS[(currentIdx + 1) % ALL_DRILLS.length]
+
   return (
-    <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-      <section className="w-full max-w-md rounded-xl border border-white/15 bg-slate-950/95 p-5 text-white shadow-2xl">
+    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <section className="w-full max-w-md rounded-2xl border border-white/15 bg-slate-950/95 p-5 text-white shadow-2xl">
         <div className={`text-xs font-bold uppercase tracking-widest ${result.passed ? 'text-emerald-300' : 'text-amber-300'}`}>
-          {mode === 'exam' ? 'Exam result' : 'Practice result'}
+          {mode === 'exam' ? 'Exam result' : 'How you parked'}
         </div>
-        <h2 className="mt-2 text-2xl font-bold">{result.passed ? 'Manoeuvre passed' : 'Not passed'}</h2>
-        <p className="mt-2 text-sm text-white/70">{result.message}</p>
-        <div className="mt-5 grid grid-cols-2 gap-x-5 gap-y-3 border-y border-white/10 py-4">
-          <ResultValue label="Time" value={`${result.metrics.timeSeconds.toFixed(1)} s`} />
-          <ResultValue label="Contacts" value={String(result.metrics.collisions)} />
-          <ResultValue label="Corrections" value={String(result.metrics.corrections)} />
-          <ResultValue label="Moves F / R" value={`${result.metrics.forwardMoves} / ${result.metrics.reverseMoves}`} />
-          <ResultValue label="Closest curb" value={`${result.metrics.minCurbDistanceM.toFixed(2)} m`} />
-          <ResultValue label="Angle" value={`${result.metrics.finalAngleDeg.toFixed(1)}°`} />
-          <ResultValue label="Target distance" value={`${result.metrics.distanceFromTargetM.toFixed(2)} m`} />
+        <h2 className="mt-1.5 text-2xl font-bold">
+          {result.passed ? 'Manoeuvre passed' : 'Not parked cleanly yet'}
+        </h2>
+        <p className="mt-1.5 text-sm text-white/75">{result.message}</p>
+
+        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 border-y border-white/10 py-3.5">
+          <ResultValue label="Time" value={`${m.timeSeconds.toFixed(1)} s`} />
+          <ResultValue label="Contacts" value={String(m.collisions)} />
+          <ResultValue label="Angle" value={`${Math.abs(m.finalAngleDeg).toFixed(1)}°`} />
+          <ResultValue label="Corrections / Shifts" value={`${m.corrections} / ${m.gearShifts ?? 0}`} />
+          <ResultValue label="Left / Right gap" value={`${fmtCm(m.leftClearanceM)} / ${fmtCm(m.rightClearanceM)}`} />
+          <ResultValue label="Front / Rear gap" value={`${fmtCm(m.frontClearanceM)} / ${fmtCm(m.rearClearanceM)}`} />
         </div>
+
         {previous.length > 0 && (
-          <div className="mt-4">
-            <div className="mb-2 text-xs font-semibold text-white/55">Previous attempts</div>
-            <div className="space-y-1.5">
+          <div className="mt-3">
+            <div className="mb-1.5 text-xs font-semibold text-white/55">Recent attempts</div>
+            <div className="space-y-1">
               {previous.map((attempt) => (
                 <div key={attempt.id} className="flex justify-between text-xs text-white/70">
                   <span>{new Date(attempt.recordedAt).toLocaleDateString()} · {attempt.mode}</span>
-                  <span>{attempt.result.passed ? 'Passed' : 'Not passed'} · {attempt.result.metrics.timeSeconds.toFixed(1)} s</span>
+                  <span className={attempt.result.passed ? 'text-emerald-300' : 'text-white/60'}>
+                    {attempt.result.passed ? 'Passed' : 'Not passed'} · {attempt.result.metrics.timeSeconds.toFixed(1)} s
+                  </span>
                 </div>
               ))}
             </div>
           </div>
         )}
-        <div className="mt-5 flex justify-end gap-2">
+
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           {mode === 'practice' && (
-            <button onClick={closeResult} className="rounded-lg border border-white/20 px-3 py-2 text-sm hover:bg-white/10">
-              Adjust
+            <button onClick={closeResult} className="rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold hover:bg-white/10 sm:text-sm">
+              Keep adjusting
             </button>
           )}
-          <button onClick={requestReset} className="rounded-lg bg-emerald-300 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-200">
-            Retry
+          <button onClick={requestReset} className="rounded-lg bg-white/10 px-3.5 py-2 text-xs font-semibold hover:bg-white/20 sm:text-sm">
+            Try again
           </button>
-          {mode === 'practice' && <button onClick={onFinish} className="rounded-lg bg-white/10 px-3 py-2 text-sm hover:bg-white/15">Finish again</button>}
+          {result.passed && nextDrill && (
+            <button
+              onClick={() => setActiveDrill(nextDrill.id)}
+              className="rounded-lg bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 sm:text-sm"
+            >
+              Next: {nextDrill.name} →
+            </button>
+          )}
+          {!result.passed && mode === 'practice' && (
+            <button onClick={onFinish} className="rounded-lg bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 sm:text-sm">
+              Re-check
+            </button>
+          )}
         </div>
       </section>
     </div>
@@ -467,77 +854,7 @@ function ResultValue({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div className="text-[10px] uppercase tracking-wide text-white/45">{label}</div>
-      <div className="mt-0.5 font-mono text-sm">{value}</div>
-    </div>
-  )
-}
-
-function Gauge({
-  label,
-  value,
-  unit,
-  big = false,
-}: {
-  label: string
-  value: string
-  unit: string
-  big?: boolean
-}) {
-  return (
-    <div
-      className={
-        'rounded-xl bg-black/60 backdrop-blur ' +
-        (big ? 'px-5 py-3' : 'px-3 py-2')
-      }
-    >
-      <div className="text-[10px] uppercase tracking-wider text-white/60">
-        {label}
-      </div>
-      <div
-        className={
-          'font-mono font-bold leading-none text-white ' +
-          (big ? 'text-4xl' : 'text-2xl')
-        }
-      >
-        {value}
-        {unit && (
-          <span className="ml-1 text-xs font-normal text-white/60">{unit}</span>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function GearIndicator({
-  gear,
-  className,
-}: {
-  gear: string
-  className: string
-}) {
-  return (
-    <div className="flex flex-col items-center rounded-xl bg-black/60 px-4 py-2 backdrop-blur">
-      <div className="text-[10px] uppercase tracking-wider text-white/60">Gear</div>
-      <div
-        className={
-          'mt-1 flex h-10 w-10 items-center justify-center rounded-lg ' +
-          className +
-          ' text-xl font-bold text-white'
-        }
-      >
-        {gear}
-      </div>
-    </div>
-  )
-}
-
-function Hint({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="flex items-center gap-2">
-      <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white">
-        {k}
-      </kbd>
-      <span className="text-white/70">{v}</span>
+      <div className="mt-0.5 font-mono text-xs font-semibold sm:text-sm">{value}</div>
     </div>
   )
 }

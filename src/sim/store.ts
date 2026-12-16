@@ -1,74 +1,110 @@
 // Shared simulation store.
 //
-// Critical design point (§18): the simulation loop runs at 60fps in
-// useFrame. React must NOT re-render on every tick. So we keep two layers:
-//
-//   1. `sim` — a mutable ref-like object updated every frame. The 3D scene
-//      reads it directly via getState() inside useFrame.
-//   2. `ui` — a Zustand store that updates ~10Hz for the HUD, plus flags
-//      that change rarely (gear, camera, reset counter).
+// Two-layer architecture:
+//   1. `sim` — mutable state read/written at 60 fps inside useFrame.
+//   2. `useUI` — Zustand store updated ~10 Hz for HUD & rare mode/settings changes.
 
 import { create } from 'zustand'
-import { createInitialVehicleState, type Gear } from '../sim/vehicle'
-import type { TrafficConfiguration } from '../sim/config'
-import { INDIA_CONFIG } from '../sim/config'
+import {
+  createInitialVehicleState,
+  getActiveVehicleId,
+  setActiveVehicleId,
+  type Gear,
+  type VehicleId,
+  type VehicleState,
+} from './vehicle'
+import {
+  DEFAULT_AIDS,
+  INDIA_CONFIG,
+  RIGHT_TRAFFIC_CONFIG,
+  type AidsConfig,
+  type CreepSetting,
+  type Difficulty,
+  type TrafficConfiguration,
+  type TrafficSide,
+  type UnitSystem,
+} from './config'
 import type { Obstacle } from './obstacles'
+import type { UltrasonicZones } from './collision'
 import type { DrivingResult } from '../drills/DrivingDrill'
-import type { VehicleState } from '../sim/vehicle'
 import type { RoadLaneCount } from './road'
+import { playGearShiftSound, playSteerPresetSound } from './audio'
+
+const DEFAULT_SENSORS: UltrasonicZones = {
+  frontLeft: 2.5,
+  frontCenter: 2.5,
+  frontRight: 2.5,
+  rearLeft: 2.5,
+  rearCenter: 2.5,
+  rearRight: 2.5,
+  minAll: 2.5,
+}
 
 // Mutable, non-reactive sim state.
 export const sim = {
   vehicle: createInitialVehicleState(),
-  traffic: INDIA_CONFIG,
-  time: 0,        // sim seconds since reset
+  traffic: { ...INDIA_CONFIG } as TrafficConfiguration,
+  time: 0,
   roadGrade: 0,
   gradeOriginZ: 0,
   gradeOriginY: 0,
-  // Live collision results for this frame, filled by updateCollision().
   collisionContacts: [] as { x: number; z: number; obstacleId: string }[],
   curbDist: Infinity,
-  // Accumulated across a drill run.
+  sensors: { ...DEFAULT_SENSORS } as UltrasonicZones,
   collisionCount: 0,
   hasContacted: false,
   contactSet: new Set<string>(),
   minCurbDist: Infinity,
-  correctionCount: 0,       // steering reversals during a drill
-  forwardMoves: 0,          // times the learner shifted from R→D (or N→D)
-  reverseMoves: 0,          // times the learner shifted from D→R (or N→R)
+  correctionCount: 0,
+  forwardMoves: 0,
+  reverseMoves: 0,
+  gearShifts: 0,
   lastGear: 'P' as Gear,
-  lastSteerDir: 0,         // sign of last non-zero steeringAngle
-  // Obstacles for the current drill. Set by drill setup/reset.
+  lastSteerDir: 0,
   obstacles: [] as Obstacle[],
-  // Drill runtime metadata.
-  drillId: 'free-drive',
+  drillId: 'parallel-parking',
   startedAt: 0,
   isTestMode: false,
-  // Completion state, set by drill.evaluate().
   completion: null as DrivingResult | null,
-  // Curved target trajectory for the active drill (for practice-mode overlay).
   targetTrajectory: [] as { x: number; z: number }[],
   targetArea: null as TargetArea | null,
-  // Reference-point markers (for practice-mode overlay).
   referencePoints: [] as ReferencePoint[],
+  /** Monotonic index into the current drill's step list (0-based). */
+  stepIndex: 0,
+  /** Optional contextual warning (e.g. "Too close to the bay line"). */
+  coachingWarning: null as string | null,
+  /** Highlighted bay edge cues (e.g. pivot corner). */
+  highlightTargetCorner: false,
   lastMoveDirection: 0 as -1 | 0 | 1,
   roadLanes: 2 as RoadLaneCount,
+  /** Cockpit look-around offsets (radians), decays to 0 when drag ends. */
+  headLookYaw: 0,
+  headLookPitch: 0,
+  headLookActive: false,
 }
 
-// Transmission is owned by the vehicle state. Every input path must request a
-// shift here so keyboard, touch, selector, physics, and HUD cannot diverge.
-export const SAFE_GEAR_CHANGE_SPEED_MPS = 1 / 3.6
+export const SAFE_GEAR_CHANGE_SPEED_MPS = 0.35 // ~1.25 km/h
 
-export function requestGearChange(gear: Gear): boolean {
-  if (Math.abs(sim.vehicle.velocity) > SAFE_GEAR_CHANGE_SPEED_MPS) return false
+export function requestGearChange(gear: Gear, opts?: { force?: boolean }): boolean {
+  const current = sim.vehicle.gear
+  if (current === gear) return true
+  if (!opts?.force && Math.abs(sim.vehicle.velocity) > SAFE_GEAR_CHANGE_SPEED_MPS) {
+    return false
+  }
   sim.vehicle.gear = gear
+  if (gear !== current) {
+    sim.gearShifts += 1
+    if (useUI.getState().soundEnabled) playGearShiftSound()
+  }
   useUI.getState().setGear(gear)
   return true
 }
 
 export function toggleDriveReverse(): boolean {
   const gear = sim.vehicle.gear
-  if (gear !== 'D' && gear !== 'R') return false
+  if (gear === 'P' || gear === 'N') {
+    return requestGearChange('D')
+  }
   return requestGearChange(gear === 'D' ? 'R' : 'D')
 }
 
@@ -89,6 +125,23 @@ export interface ReferencePoint {
   label: string
   trigger?: (state: VehicleState) => boolean
   instruction?: string
+  pin?: boolean
+}
+
+function loadSavedAids(): AidsConfig {
+  try {
+    const raw = localStorage.getItem('pp_aids_v1')
+    if (!raw) return { ...DEFAULT_AIDS }
+    return { ...DEFAULT_AIDS, ...JSON.parse(raw) }
+  } catch {
+    return { ...DEFAULT_AIDS }
+  }
+}
+
+function saveAids(aids: AidsConfig): void {
+  try {
+    localStorage.setItem('pp_aids_v1', JSON.stringify(aids))
+  } catch {}
 }
 
 interface UIState {
@@ -96,65 +149,116 @@ interface UIState {
   steeringDeg: number
   gear: Gear
   brake: boolean
+  brakeLatched: boolean
   reverse: boolean
   camera: CameraId
   resetCount: number
   started: boolean
   mode: 'practice' | 'exam'
+  vehicleId: VehicleId
+  difficulty: Difficulty
+  creep: CreepSetting
+  units: UnitSystem
+  trafficSide: TrafficSide
+  aids: AidsConfig
+  soundEnabled: boolean
+  setupOpen: boolean
+  stepsOpen: boolean
+  controlPanelOpen: boolean
+  heldSteerPreset: number | null
   collisionCount: number
   correctionCount: number
+  gearShifts: number
   curbDistM: number
+  minSensorM: number
+  sensors: UltrasonicZones
   timeSec: number
+  stepIndex: number
   completed: boolean
   completionMessage: string
   completionVisible: boolean
   result: DrivingResult | null
   sceneRevision: number
+  roadLanes: RoadLaneCount
+
   setSpeed: (v: number) => void
   setSteering: (v: number) => void
   setGear: (g: Gear) => void
   setBrake: (b: boolean) => void
+  setBrakeLatched: (latched: boolean) => void
   setReverse: (b: boolean) => void
   cycleCamera: () => void
   setCamera: (c: CameraId) => void
   requestReset: () => void
   markStarted: () => void
   setMode: (m: 'practice' | 'exam') => void
-  setCounters: (c: number, co: number, cd: number, t: number) => void
+  setVehicleId: (id: VehicleId) => void
+  setDifficulty: (d: Difficulty) => void
+  setCreep: (c: CreepSetting) => void
+  setUnits: (u: UnitSystem) => void
+  setTrafficSide: (side: TrafficSide) => void
+  toggleAid: (key: keyof AidsConfig) => void
+  toggleSound: () => void
+  setSetupOpen: (open: boolean) => void
+  setStepsOpen: (open: boolean) => void
+  setControlPanelOpen: (open: boolean) => void
+  setHeldSteer: (value: number | null, playAudio?: boolean) => void
+  setCounters: (c: number, co: number, shifts: number, cd: number, minSensor: number, sensors: UltrasonicZones, t: number, stepIndex: number) => void
   setCompletion: (done: boolean, msg: string, visible: boolean) => void
   setResult: (result: DrivingResult | null) => void
   refreshScene: () => void
-  roadLanes: RoadLaneCount
   setRoadLanes: (lanes: RoadLaneCount) => void
 }
 
-export const useUI = create<UIState>((set) => ({
+export const useUI = create<UIState>((set, get) => ({
   speedKmh: 0,
   steeringDeg: 0,
   gear: 'P',
   brake: false,
+  brakeLatched: false,
   reverse: false,
-  camera: 'top',
+  camera: 'driver',
   roadLanes: 2,
   resetCount: 0,
   started: false,
   mode: 'practice',
+  vehicleId: getActiveVehicleId(),
+  difficulty: 'NORMAL',
+  creep: 'NORMAL',
+  units: 'METRIC',
+  trafficSide: 'LEFT',
+  aids: loadSavedAids(),
+  soundEnabled: true,
+  setupOpen: false,
+  stepsOpen: false,
+  controlPanelOpen: false,
+  heldSteerPreset: null,
   collisionCount: 0,
   correctionCount: 0,
+  gearShifts: 0,
   curbDistM: 0,
+  minSensorM: 2.5,
+  sensors: { ...DEFAULT_SENSORS },
   timeSec: 0,
+  stepIndex: 0,
   completed: false,
   completionMessage: '',
   completionVisible: false,
   result: null,
   sceneRevision: 0,
+
   setSpeed: (v) => set({ speedKmh: v }),
   setSteering: (v) => set({ steeringDeg: v }),
   setGear: (g) => set({ gear: g }),
   setBrake: (b) => set({ brake: b }),
+  setBrakeLatched: (latched) => {
+    input.brakeLatched = latched
+    set({ brakeLatched: latched })
+  },
   setReverse: (b) => set({ reverse: b }),
   cycleCamera: () =>
     set((s) => {
+      if (s.mode === 'exam') return {}
       const reversing = sim.vehicle.gear === 'R' || sim.vehicle.velocity < -0.01
       const order: CameraId[] = reversing
         ? ['driver', 'top', 'chase', 'reverse']
@@ -168,11 +272,63 @@ export const useUI = create<UIState>((set) => ({
     completionVisible: false,
     completed: false,
     result: null,
+    heldSteerPreset: null,
   })),
   markStarted: () => set({ started: true }),
-  setMode: (m) => set({ mode: m }),
-  setCounters: (c, co, cd, t) => set({
-    collisionCount: c, correctionCount: co, curbDistM: cd, timeSec: t,
+  setMode: (m) => {
+    sim.isTestMode = m === 'exam'
+    set((s) => ({
+      mode: m,
+      camera: m === 'exam' ? 'driver' : s.camera,
+      sceneRevision: s.sceneRevision + 1,
+    }))
+  },
+  setVehicleId: (id) => {
+    setActiveVehicleId(id)
+    set({ vehicleId: id })
+  },
+  setDifficulty: (d) => {
+    sim.traffic = { ...sim.traffic, difficulty: d }
+    set({ difficulty: d })
+  },
+  setCreep: (c) => set({ creep: c }),
+  setUnits: (u) => {
+    sim.traffic = { ...sim.traffic, units: u }
+    set({ units: u })
+  },
+  setTrafficSide: (side) => {
+    const base = side === 'LEFT' ? INDIA_CONFIG : RIGHT_TRAFFIC_CONFIG
+    sim.traffic = {
+      ...base,
+      units: get().units,
+      difficulty: get().difficulty,
+    }
+    set({ trafficSide: side })
+  },
+  toggleAid: (key) =>
+    set((s) => {
+      const next = { ...s.aids, [key]: !s.aids[key] }
+      saveAids(next)
+      return { aids: next }
+    }),
+  toggleSound: () => set((s) => ({ soundEnabled: !s.soundEnabled })),
+  setSetupOpen: (open) => set({ setupOpen: open }),
+  setStepsOpen: (open) => set({ stepsOpen: open }),
+  setControlPanelOpen: (open) => set({ controlPanelOpen: open }),
+  setHeldSteer: (value, playAudio = true) => {
+    input.heldSteer = value
+    if (playAudio && get().soundEnabled) playSteerPresetSound()
+    set({ heldSteerPreset: value })
+  },
+  setCounters: (c, co, shifts, cd, minSensor, sensors, t, stepIndex) => set({
+    collisionCount: c,
+    correctionCount: co,
+    gearShifts: shifts,
+    curbDistM: cd,
+    minSensorM: minSensor,
+    sensors,
+    timeSec: t,
+    stepIndex,
   }),
   setCompletion: (done, msg, visible) => set({
     completed: done, completionMessage: msg, completionVisible: visible,
@@ -190,17 +346,19 @@ export const useUI = create<UIState>((set) => ({
   },
 }))
 
-// Keyboard input layer — updated by event listeners, read by sim loop.
+// Input layer — updated by keyboard/pointer/touch listeners, read by sim loop.
 export const input = {
   accelerator: 0,
   brake: 0,
+  brakeLatched: false,
   steer: 0,
+  heldSteer: null as number | null,
   touch: { accelerator: 0, brake: 0, steer: 0 },
   keys: new Set<string>(),
 }
 
 export function resetSim(
-  traffic: TrafficConfiguration = INDIA_CONFIG,
+  traffic?: TrafficConfiguration,
   opts: {
     gear?: Gear
     startPos?: { x: number; z: number }
@@ -213,8 +371,19 @@ export function resetSim(
     referencePoints?: ReferencePoint[]
     roadGrade?: number
     gradeOrigin?: { z: number; y: number }
+    brakeLatched?: boolean
   } = {},
 ): void {
+  const ui = useUI.getState()
+  const activeTraffic: TrafficConfiguration = traffic
+    ? { ...traffic, difficulty: ui.difficulty, units: ui.units, trafficSide: ui.trafficSide, steeringSide: ui.trafficSide === 'LEFT' ? 'RIGHT' : 'LEFT' }
+    : {
+        trafficSide: ui.trafficSide,
+        steeringSide: ui.trafficSide === 'LEFT' ? 'RIGHT' : 'LEFT',
+        units: ui.units,
+        difficulty: ui.difficulty,
+      }
+
   const v = createInitialVehicleState()
   if (opts.startPos) {
     v.x = opts.startPos.x
@@ -223,7 +392,7 @@ export function resetSim(
   if (opts.heading !== undefined) v.heading = opts.heading
   if (opts.gear) v.gear = opts.gear
   sim.vehicle = v
-  sim.traffic = traffic
+  sim.traffic = activeTraffic
   sim.time = 0
   sim.roadGrade = opts.roadGrade ?? 0
   sim.gradeOriginZ = opts.gradeOrigin?.z ?? 0
@@ -231,6 +400,7 @@ export function resetSim(
   sim.startedAt = 0
   sim.collisionContacts = []
   sim.curbDist = Infinity
+  sim.sensors = { ...DEFAULT_SENSORS }
   sim.collisionCount = 0
   sim.hasContacted = false
   sim.contactSet = new Set()
@@ -238,25 +408,37 @@ export function resetSim(
   sim.correctionCount = 0
   sim.forwardMoves = 0
   sim.reverseMoves = 0
-  sim.lastGear = 'P'
+  sim.gearShifts = 0
+  sim.lastGear = v.gear
   sim.lastSteerDir = 0
   sim.obstacles = opts.obstacles ?? []
   sim.drillId = opts.drillId ?? 'free-drive'
-  sim.isTestMode = opts.isTestMode ?? useUI.getState().mode === 'exam'
+  sim.isTestMode = opts.isTestMode ?? ui.mode === 'exam'
   sim.completion = null
   sim.targetArea = opts.targetArea ?? null
   sim.targetTrajectory = opts.targetTrajectory ?? []
   sim.referencePoints = opts.referencePoints ?? []
+  sim.stepIndex = 0
+  sim.coachingWarning = null
+  sim.highlightTargetCorner = false
   sim.lastMoveDirection = 0
-  // Reset input state so keys held before reset don't leak in.
+  sim.headLookYaw = 0
+  sim.headLookPitch = 0
+  sim.headLookActive = false
+
   input.keys.clear()
   input.accelerator = 0
   input.brake = 0
+  input.brakeLatched = opts.brakeLatched ?? false
   input.steer = 0
+  input.heldSteer = null
   input.touch.accelerator = 0
   input.touch.brake = 0
   input.touch.steer = 0
-  useUI.getState().setGear(v.gear)
-  useUI.getState().setResult(null)
-  useUI.getState().refreshScene()
+
+  ui.setGear(v.gear)
+  ui.setBrakeLatched(input.brakeLatched)
+  ui.setHeldSteer(null, false)
+  ui.setResult(null)
+  ui.refreshScene()
 }

@@ -1,103 +1,113 @@
-// Parallel parking drill — the flagship Phase 2 manoeuvre.
-//
-// Layout (top-down, +Z is "behind" the car in three.js convention):
-//
-//   +Z (back)
-//   ┌──────────────────────────────┐
-//   │  [car A]  [space]  [car B]   │  ← parked cars along right curb
-//   │         ← learner's start     │
-//   │      [learner's target]       │
-//   └──────────────────────────────┘
-//   -Z (front of learner)
-//
-// Learner starts parked alongside a gap between two parked cars, then
-// reverses into the gap.
+// Parallel parking drill — adapts to TrafficSide (left-curb in RHD/India,
+// right-curb in LHD) and Difficulty (Normal / Hard / Tight-Hell), with a
+// monotonic 7-step instructor state machine and real visual mirror cues.
 
 import type { DrivingDrill } from './DrivingDrill'
 import type { Obstacle } from '../sim/obstacles'
-import { INDIA_CONFIG } from '../sim/config'
-import { resetSim, sim } from '../sim/store'
-import { INDIAN_HATCHBACK } from '../sim/vehicle'
+import { resetSim, sim, useUI } from '../sim/store'
+import { getActiveVehicleProfile } from '../sim/vehicle'
+import { playStepAdvanceSound } from '../sim/audio'
 import { scoreTargetArea } from './ManeuverDrills'
-import { CURB_CENTER_X, CURB_INNER_EDGE_X, CURB_WIDTH, LANE_WIDTH, ROAD_LENGTH } from '../sim/road'
+import { CURB_CENTER_X, CURB_WIDTH, ROAD_LENGTH } from '../sim/road'
 
-// Layout constants (metres).
-const PARKED_CAR_LENGTH = 4.0
-const PARKED_CAR_WIDTH = 1.7
-const PARKING_SPACE_LENGTH = 5.8   // roomy enough for the Altroz with clearance
-const PARKING_SPACE_WIDTH = LANE_WIDTH - 0.4
+const PARKED_CAR_LENGTH = 4.25
+const PARKED_CAR_WIDTH = 1.76
+const SPACE_CENTER_Z = 0
 
-// World positions.
-const RIGHT_CURB_X = CURB_CENTER_X
-const PARKED_X = RIGHT_CURB_X - CURB_WIDTH / 2 - PARKED_CAR_WIDTH / 2 - 0.2
-const START_X = -1.4
-const START_Z = -4.8
-const SPACE_CENTER_Z = 2.1
-const SPACE_MIN_Z = SPACE_CENTER_Z - PARKING_SPACE_LENGTH / 2
-const SPACE_MAX_Z = SPACE_CENTER_Z + PARKING_SPACE_LENGTH / 2
-const CAR_A_Z = SPACE_CENTER_Z + PARKING_SPACE_LENGTH / 2 + PARKED_CAR_LENGTH / 2
-const CAR_B_Z = SPACE_CENTER_Z - PARKING_SPACE_LENGTH / 2 - PARKED_CAR_LENGTH / 2
-const TARGET_AREA = {
-  x: CURB_INNER_EDGE_X - PARKING_SPACE_WIDTH / 2,
-  z: SPACE_CENTER_Z,
-  width: PARKING_SPACE_WIDTH,
-  length: PARKING_SPACE_LENGTH,
-  yaw: 0,
-  kind: 'parking' as const,
+function computeLayout() {
+  const ui = useUI.getState()
+  const profile = getActiveVehicleProfile()
+  const curbSign = ui.trafficSide === 'LEFT' ? -1 : 1
+
+  const lengthPad = ui.difficulty === 'HELL' ? 0.96 : ui.difficulty === 'HARD' ? 1.38 : 1.85
+  const widthPad = ui.difficulty === 'HELL' ? 0.42 : ui.difficulty === 'HARD' ? 0.58 : 0.78
+
+  const bayLength = Math.max(5.0, profile.length + lengthPad)
+  const bayWidth = Math.max(2.15, profile.width + widthPad)
+
+  const curbInnerX = curbSign * (CURB_CENTER_X - CURB_WIDTH / 2)
+  const bayCenterX = curbInnerX - curbSign * (bayWidth / 2)
+  const parkedCarX = curbInnerX - curbSign * (PARKED_CAR_WIDTH / 2 + 0.16)
+  const laneStartX = -curbSign * 1.15
+  const startZ = SPACE_CENTER_Z + bayLength / 2 + 3.8
+
+  const rearCarZ = SPACE_CENTER_Z + bayLength / 2 + PARKED_CAR_LENGTH / 2
+  const frontCarZ = SPACE_CENTER_Z - bayLength / 2 - PARKED_CAR_LENGTH / 2
+  // Front car's B-pillar / door gap is near frontCarZ
+  const alignStopZ = frontCarZ + 0.35
+
+  return {
+    curbSign,
+    bayLength,
+    bayWidth,
+    bayCenterX,
+    parkedCarX,
+    laneStartX,
+    startZ,
+    rearCarZ,
+    frontCarZ,
+    alignStopZ,
+    turnDirectionWord: curbSign < 0 ? 'Left' : 'Right',
+    oppositeWord: curbSign < 0 ? 'Right' : 'Left',
+    curbMirrorWord: curbSign < 0 ? 'left' : 'right',
+    roadMirrorWord: curbSign < 0 ? 'right' : 'left',
+  }
 }
 
-function trajectory() {
-  const control = { x: PARKED_X - 0.5, z: SPACE_CENTER_Z - 2.3 }
-  return Array.from({ length: 25 }, (_, index) => {
-    const t = index / 24
-    const inverse = 1 - t
-    return {
-      x: inverse * inverse * START_X + 2 * inverse * t * control.x + t * t * PARKED_X,
-      z: inverse * inverse * START_Z + 2 * inverse * t * control.z + t * t * SPACE_CENTER_Z,
-    }
-  })
+function makeSteps(layout: ReturnType<typeof computeLayout>): string[] {
+  return [
+    `Shift to D and pull forward slowly. Stop when level with the front car's door gap (yellow pin).`,
+    `Stop completely, shift to R, and steer Full ${layout.turnDirectionWord} toward the curb.`,
+    `Reverse slowly. Watch your ${layout.roadMirrorWord} mirror until the far bay corner comes into view (~45°).`,
+    `Stop, Center the wheel, and reverse straight until your ${layout.roadMirrorWord} rear wheel nears the outer bay line.`,
+    `Stop, steer Full ${layout.oppositeWord}, and reverse slowly to swing the front into the space.`,
+    `Reverse until parallel with the curb, then Center the wheel and settle inside the bay.`,
+    `Stop completely and shift to P (or click Finish / press Enter) to check your park.`,
+  ]
 }
 
-const REFERENCE_POINTS = [
-  {
-    x: START_X,
-    z: START_Z + 1.5,
-    label: 'Line up with the car ahead',
-    trigger: (state: { x: number; z: number }) => Math.hypot(state.x - START_X, state.z - (START_Z + 1.5)) < 0.65,
-    instruction: 'Pause when your rear axle is level with the other car’s rear bumper.',
-  },
-  {
-    x: PARKED_X - 0.2,
-    z: SPACE_CENTER_Z - 1.1,
-    label: 'Rear-axle pivot',
-    trigger: (state: { x: number; z: number }) => Math.hypot(state.x - (PARKED_X - 0.2), state.z - (SPACE_CENTER_Z - 1.1)) < 0.65,
-    instruction: 'Turn toward the curb; the rear axle is the pivot, not the front bumper.',
-  },
-  {
-    x: PARKED_X,
-    z: SPACE_CENTER_Z,
-    label: 'Straighten in the space',
-    trigger: (state: { x: number; z: number }) => Math.hypot(state.x - PARKED_X, state.z - SPACE_CENTER_Z) < 0.65,
-    instruction: 'Counter-steer to bring the front parallel before stopping.',
-  },
-]
+function makeTrajectory(layout: ReturnType<typeof computeLayout>) {
+  const pts: { x: number; z: number }[] = []
+  // Forward pull-up leg
+  for (let i = 0; i <= 8; i += 1) {
+    const t = i / 8
+    pts.push({
+      x: layout.laneStartX,
+      z: layout.startZ + (layout.alignStopZ - layout.startZ) * t,
+    })
+  }
+  // Smooth S-curve reverse arc into the bay center
+  const p0 = { x: layout.laneStartX, z: layout.alignStopZ }
+  const p1 = { x: layout.laneStartX + (layout.bayCenterX - layout.laneStartX) * 0.25, z: SPACE_CENTER_Z - 0.8 }
+  const p2 = { x: layout.bayCenterX - layout.curbSign * 0.2, z: SPACE_CENTER_Z + 1.2 }
+  const p3 = { x: layout.bayCenterX, z: SPACE_CENTER_Z }
+  for (let i = 1; i <= 24; i += 1) {
+    const t = i / 24
+    const u = 1 - t
+    pts.push({
+      x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+      z: u * u * u * p0.z + 3 * u * u * t * p1.z + 3 * u * t * t * p2.z + t * t * t * p3.z,
+    })
+  }
+  return pts
+}
 
-function makeObstacles(): Obstacle[] {
+function makeObstacles(layout: ReturnType<typeof computeLayout>): Obstacle[] {
   return [
     {
-      id: 'parked-a',
+      id: 'parked-rear',
       kind: 'parkedCar',
-      x: PARKED_X,
-      z: CAR_A_Z,
+      x: layout.parkedCarX,
+      z: layout.rearCarZ,
       hx: PARKED_CAR_WIDTH / 2,
       hz: PARKED_CAR_LENGTH / 2,
       yaw: 0,
     },
     {
-      id: 'parked-b',
+      id: 'parked-front',
       kind: 'parkedCar',
-      x: PARKED_X,
-      z: CAR_B_Z,
+      x: layout.parkedCarX,
+      z: layout.frontCarZ,
       hx: PARKED_CAR_WIDTH / 2,
       hz: PARKED_CAR_LENGTH / 2,
       yaw: 0,
@@ -105,7 +115,7 @@ function makeObstacles(): Obstacle[] {
     {
       id: 'right-curb',
       kind: 'curb',
-      x: RIGHT_CURB_X,
+      x: CURB_CENTER_X,
       zMin: -ROAD_LENGTH / 2,
       zMax: ROAD_LENGTH / 2,
       width: CURB_WIDTH,
@@ -113,7 +123,7 @@ function makeObstacles(): Obstacle[] {
     {
       id: 'left-curb',
       kind: 'curb',
-      x: -RIGHT_CURB_X,
+      x: -CURB_CENTER_X,
       zMin: -ROAD_LENGTH / 2,
       zMax: ROAD_LENGTH / 2,
       width: CURB_WIDTH,
@@ -121,67 +131,164 @@ function makeObstacles(): Obstacle[] {
   ]
 }
 
-function startPose() {
-  return {
-    startPos: { x: START_X, z: START_Z },
-    heading: 0,
-    gear: 'R' as const,
-    obstacles: makeObstacles(),
-    drillId: 'parallel-parking',
-    targetArea: TARGET_AREA,
-    targetTrajectory: trajectory(),
-    referencePoints: REFERENCE_POINTS,
+function setupParallel() {
+  const layout = computeLayout()
+  const targetArea = {
+    x: layout.bayCenterX,
+    z: SPACE_CENTER_Z,
+    width: layout.bayWidth,
+    length: layout.bayLength,
+    yaw: 0,
+    kind: 'parking' as const,
   }
+  // Visual reference pins along the maneuver
+  const references = [
+    {
+      x: layout.parkedCarX - layout.curbSign * (PARKED_CAR_WIDTH / 2 + 0.35),
+      z: layout.alignStopZ,
+      label: 'Front car door gap',
+    },
+    {
+      x: layout.bayCenterX,
+      z: layout.alignStopZ + 0.5,
+      label: 'Shift to R & Full lock',
+      pin: false,
+    },
+    {
+      x: layout.bayCenterX - layout.curbSign * (layout.bayWidth / 2),
+      z: SPACE_CENTER_Z + layout.bayLength / 2,
+      label: 'Far outer bay corner',
+    },
+    {
+      x: layout.bayCenterX - layout.curbSign * (layout.bayWidth / 2),
+      z: SPACE_CENTER_Z + 0.4,
+      label: 'Outer bay line',
+      pin: false,
+    },
+    {
+      x: layout.bayCenterX,
+      z: SPACE_CENTER_Z,
+      label: 'Bay center',
+      pin: false,
+    },
+    {
+      x: layout.bayCenterX,
+      z: SPACE_CENTER_Z,
+      label: 'Parallel inside bay',
+      pin: false,
+    },
+    {
+      x: layout.bayCenterX,
+      z: SPACE_CENTER_Z,
+      label: 'Park & finish',
+      pin: false,
+    },
+  ]
+
+  resetSim(undefined, {
+    startPos: { x: layout.laneStartX, z: layout.startZ },
+    heading: 0,
+    gear: 'P',
+    brakeLatched: false,
+    obstacles: makeObstacles(layout),
+    drillId: 'parallel-parking',
+    targetArea,
+    targetTrajectory: makeTrajectory(layout),
+    referencePoints: references,
+  })
 }
 
 export const ParallelParkingDrill: DrivingDrill = {
   id: 'parallel-parking',
   name: 'Parallel Parking',
   description:
-    'Reverse the car into a parking space between two parked vehicles on the right curb. Keep clear of the curb, both parked cars, and stay within the marked bays.',
+    'Pull alongside the front car, reverse at 45° into the curbside space, counter-steer to straighten, and park cleanly between both cars.',
   category: 'parking',
   icon: '🅿️',
   difficulty: 'medium',
-  setup: () => resetSim(INDIA_CONFIG, startPose()),
-  reset: () => resetSim(INDIA_CONFIG, startPose()),
-  update: () => {},
-  getCoaching(state) {
-    const speed = Math.abs(state.velocity)
-    const nextReference = sim.referencePoints.find((point) => !point.trigger?.(state))
-    if (nextReference?.instruction) {
-      return { what: nextReference.instruction, why: nextReference.label, when: 'now' }
+  setup: setupParallel,
+  reset: setupParallel,
+
+  update(state) {
+    const layout = computeLayout()
+    const curbSign = layout.curbSign
+    // Positive heading = turned LEFT. Turning toward curbSign (-1 left, +1 right)
+    // means heading * (-curbSign) > 0.
+    const yawTowardCurbDeg = ((-curbSign * state.heading) * 180) / Math.PI
+    const steerTowardCurb = -curbSign * state.steeringAngle
+    const lateralGapToParked = Math.abs(state.x - layout.parkedCarX) - PARKED_CAR_WIDTH / 2 - getActiveVehicleProfile().width / 2
+    const stopped = Math.abs(state.velocity) < 0.08
+
+    // Contextual safety warning
+    sim.coachingWarning = null
+    if (sim.stepIndex <= 2 && lateralGapToParked < 0.35 && state.z < layout.rearCarZ && state.z > layout.frontCarZ) {
+      sim.coachingWarning = 'Too close to the bay line — give yourself slightly more room out in the lane.'
+    } else if (sim.stepIndex === 1 && state.gear === 'R' && state.velocity < -0.15 && steerTowardCurb < 0.25) {
+      sim.coachingWarning = `Turn Full ${layout.turnDirectionWord} before reversing so the rear swings into the bay.`
     }
-    if (speed < 0.5 && sim.time > 1) {
-      return { what: 'Select Reverse and ease back at walking pace.', why: 'Slow movement gives time to read the rear-axle pivot.' }
-    }
-    if (state.velocity < -0.3 && Math.abs(state.steeringAngle) < 0.1) {
-      return {
-        what: 'Turning the wheel right now will swing the rear into the space.',
-        why: 'Rear-wheel steering: turn right to bring the back of the car toward the curb.',
-        when: 'soon',
+
+    const advanceTo = (nextIdx: number) => {
+      if (nextIdx > sim.stepIndex) {
+        sim.stepIndex = nextIdx
+        if (useUI.getState().soundEnabled && useUI.getState().mode === 'practice') {
+          playStepAdvanceSound()
+        }
       }
     }
-    return null
+
+    if (sim.stepIndex === 0 && state.z <= layout.alignStopZ + 0.6 && stopped) {
+      advanceTo(1)
+    } else if (sim.stepIndex === 1 && state.gear === 'R' && steerTowardCurb > 0.35) {
+      advanceTo(2)
+    } else if (sim.stepIndex === 2 && yawTowardCurbDeg >= 30 && state.z > layout.alignStopZ + 0.4) {
+      advanceTo(3)
+    } else if (
+      sim.stepIndex === 3 &&
+      Math.abs(state.x - layout.bayCenterX) < layout.bayWidth * 0.65 &&
+      state.z > SPACE_CENTER_Z - 1.2
+    ) {
+      advanceTo(4)
+    } else if (sim.stepIndex === 4 && steerTowardCurb < -0.3) {
+      advanceTo(5)
+    } else if (
+      sim.stepIndex === 5 &&
+      Math.abs(state.x - layout.bayCenterX) < layout.bayWidth * 0.36 &&
+      Math.abs(state.heading) < 0.14
+    ) {
+      advanceTo(6)
+    }
   },
+
+  getSteps() {
+    return makeSteps(computeLayout())
+  },
+
+  getCoaching() {
+    const layout = computeLayout()
+    const steps = makeSteps(layout)
+    const idx = Math.min(sim.stepIndex, steps.length - 1)
+    return {
+      what: sim.coachingWarning ?? steps[idx],
+      why: sim.coachingWarning
+        ? 'Side clearance prevents clipping the front car’s rear bumper when swinging in.'
+        : `Step ${idx + 1} of ${steps.length} · Look at the mirrors & yellow pin`,
+      when: 'now',
+      warning: sim.coachingWarning ?? undefined,
+    }
+  },
+
   evaluate(state) {
-    return scoreTargetArea(state, TARGET_AREA)
+    if (!sim.targetArea) {
+      const layout = computeLayout()
+      return scoreTargetArea(state, {
+        x: layout.bayCenterX,
+        z: SPACE_CENTER_Z,
+        width: layout.bayWidth,
+        length: layout.bayLength,
+        yaw: 0,
+        kind: 'parking',
+      })
+    }
+    return scoreTargetArea(state, sim.targetArea)
   },
 }
-
-// Exported so the 3D scene can render the parking space markings.
-export const ParallelParkingLayout = {
-  PARKED_X,
-  CAR_A_Z,
-  CAR_B_Z,
-  SPACE_CENTER_Z,
-  SPACE_MIN_Z,
-  SPACE_MAX_Z,
-  PARKING_SPACE_LENGTH,
-  PARKING_SPACE_WIDTH,
-  RIGHT_CURB_X,
-  START_X,
-  START_Z,
-  TARGET_AREA,
-}
-
-void INDIAN_HATCHBACK

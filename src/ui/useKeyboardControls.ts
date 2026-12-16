@@ -1,32 +1,115 @@
-// Keyboard input handler. Mounted once in the Simulator component.
-// WASD + Arrows for driving; R toggles D/R; T = reset; C = camera.
+// Keyboard input handler.
+// WASD / Arrows: drive & steer; 1-7: steering presets; R: D/R; P: Park & check;
+// Enter: Finish; T / Backspace: Reset; C: Camera; E: Mode; H/V/B/M: Aids & Sound.
 
 import { useEffect } from 'react'
-import { input, toggleDriveReverse, useUI } from '../sim/store'
+import { input, requestGearChange, sim, toggleDriveReverse, useUI } from '../sim/store'
 
-export function useKeyboardControls(): void {
+const PRESET_VALUES = [1, 0.67, 0.33, 0, -0.33, -0.67, -1] // 1=Full Left .. 4=Center .. 7=Full Right
+
+export function useKeyboardControls(onFinish?: () => void): void {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      // Only handle codes we know, avoid page scroll on arrows/space.
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+        return
+      }
+
       const code = e.code
       const handled = [
         'KeyW', 'KeyA', 'KeyS', 'KeyD',
         'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-        'Space', 'KeyR', 'KeyT', 'KeyC',
+        'Space', 'KeyR', 'KeyP', 'KeyT', 'Backspace',
+        'KeyC', 'KeyE', 'KeyH', 'KeyV', 'KeyB', 'KeyM',
+        'Enter', 'Escape',
+        'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7',
       ].includes(code)
       if (!handled) return
       e.preventDefault()
 
       if (e.repeat) return
 
+      const ui = useUI.getState()
+
+      if (code === 'Escape') {
+        if (ui.result) {
+          sim.completion = null
+          ui.setResult(null)
+        } else if (ui.setupOpen) {
+          ui.setSetupOpen(false)
+        } else if (ui.controlPanelOpen) {
+          ui.setControlPanelOpen(false)
+        }
+        return
+      }
+
+      if (code === 'Enter') {
+        if (ui.result) {
+          ui.requestReset()
+        } else if (sim.drillId !== 'free-drive') {
+          onFinish?.()
+        }
+        return
+      }
+
+      if (code === 'KeyP') {
+        const shifted = requestGearChange('P')
+        if (shifted && sim.drillId !== 'free-drive' && sim.time > 1.5 && !ui.result) {
+          onFinish?.()
+        }
+        return
+      }
+
+      if (code === 'KeyR') {
+        toggleDriveReverse()
+        return
+      }
+      if (code === 'KeyT' || code === 'Backspace') {
+        ui.requestReset()
+        return
+      }
+      if (code === 'KeyC') {
+        ui.cycleCamera()
+        return
+      }
+      if (code === 'KeyE') {
+        ui.setMode(ui.mode === 'practice' ? 'exam' : 'practice')
+        return
+      }
+      if (code === 'KeyH') {
+        ui.toggleAid('guideLines')
+        return
+      }
+      if (code === 'KeyV') {
+        ui.toggleAid('reverseCamera')
+        return
+      }
+      if (code === 'KeyB') {
+        ui.toggleAid('steeringPresets')
+        return
+      }
+      if (code === 'KeyM') {
+        ui.toggleSound()
+        return
+      }
+
+      if (code.startsWith('Digit')) {
+        const idx = Number(code.slice(5)) - 1
+        if (idx >= 0 && idx < PRESET_VALUES.length) {
+          const val = PRESET_VALUES[idx]
+          ui.setHeldSteer(val === 0 ? null : val)
+        }
+        return
+      }
+
+      // Keyboard A/D clears held steering preset so wheel centers naturally on release.
+      if (code === 'KeyA' || code === 'ArrowLeft' || code === 'KeyD' || code === 'ArrowRight') {
+        if (input.heldSteer !== null) {
+          ui.setHeldSteer(null, false)
+        }
+      }
+
       input.keys.add(code)
-
-      if (code === 'KeyR') toggleDriveReverse()
-
-      // Instant actions
-      if (code === 'KeyT') useUI.getState().requestReset()
-      if (code === 'KeyC') useUI.getState().cycleCamera()
-
       recomputeAnalog()
     }
 
@@ -53,7 +136,7 @@ export function useKeyboardControls(): void {
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', blur)
     }
-  }, [])
+  }, [onFinish])
 }
 
 function recomputeAnalog(): void {
@@ -67,8 +150,5 @@ function recomputeAnalog(): void {
 
   input.accelerator = accel
   input.steer = steer
-
-  // Accelerator direction comes from the selected transmission gear.
-  // S and Space remain brakes in every gear.
   input.brake = spaceDown || sDown ? 1 : 0
 }

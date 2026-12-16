@@ -1,27 +1,26 @@
-// Collision + parking-space 3D overlays. Reads from the sim store each
-// frame inside useFrame.
+// Collision contact marker, dynamic steering-projected guidelines,
+// crisp parking-bay markings, 3D reference pins, and ideal trajectory path.
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { sim } from '../sim/store'
 import { Line } from '@react-three/drei'
-import { useUI } from '../sim/store'
-import { INDIAN_HATCHBACK } from '../sim/vehicle'
+import { sim, useUI } from '../sim/store'
+import { getActiveVehicleProfile } from '../sim/vehicle'
 import { projectVehiclePath } from '../sim/trajectory'
 
 export function CollisionOverlays() {
   const contactMat = useMemo(
-    () => new THREE.MeshBasicMaterial({ color: '#ff3030', transparent: true, opacity: 0.9 }),
+    () => new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: 0.95 }),
     [],
   )
-  const contactMesh = useMemo(() => new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 12)), [])
+  const contactMesh = useMemo(() => new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 14)), [])
   contactMesh.visible = false
 
   useFrame(() => {
     if (sim.collisionContacts.length > 0) {
       const c = sim.collisionContacts[0]
-      contactMesh.position.set(c.x, 0.5, c.z)
+      contactMesh.position.set(c.x, 0.45, c.z)
       contactMesh.visible = true
     } else {
       contactMesh.visible = false
@@ -37,8 +36,8 @@ export function CollisionOverlays() {
 }
 
 const GUIDE_STEPS = 30
-const GUIDE_LENGTH = 9
-const GUIDE_MARK_DISTANCES = [2, 4, 6, 8]
+const GUIDE_LENGTH = 7.5
+const GUIDE_MARK_DISTANCES = [1.5, 3.0, 5.0, 7.0]
 
 function DynamicParkingGuidelines() {
   const group = useMemo(() => {
@@ -49,9 +48,9 @@ function DynamicParkingGuidelines() {
       line.frustumCulled = false
       return line
     }
-    const railsMaterial = new THREE.LineBasicMaterial({ color: '#ffd232', transparent: true, opacity: 0.94, depthWrite: false, toneMapped: false })
-    const centerMaterial = new THREE.LineDashedMaterial({ color: '#ffe58a', transparent: true, opacity: 0.64, dashSize: 0.35, gapSize: 0.28, depthWrite: false, toneMapped: false })
-    const markerMaterial = new THREE.LineBasicMaterial({ color: '#ffd232', transparent: true, opacity: 0.52, depthWrite: false, toneMapped: false })
+    const railsMaterial = new THREE.LineBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false })
+    const centerMaterial = new THREE.LineDashedMaterial({ color: '#fde047', transparent: true, opacity: 0.5, dashSize: 0.3, gapSize: 0.25, depthWrite: false, toneMapped: false })
+    const markerMaterial = new THREE.LineBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false })
     const root = new THREE.Group()
     root.add(makeLine(railsMaterial, GUIDE_STEPS + 1))
     root.add(makeLine(railsMaterial.clone(), GUIDE_STEPS + 1))
@@ -76,16 +75,19 @@ function DynamicParkingGuidelines() {
   }, [group])
 
   useFrame(() => {
-    const mode = useUI.getState().camera
+    const ui = useUI.getState()
     const vehicle = sim.vehicle
-    const isReverseView = mode === 'reverse'
+    const profile = getActiveVehicleProfile()
+    const showInMode = ui.mode === 'practice' && ui.aids.guideLines
+    const inActiveGear = vehicle.gear === 'D' || vehicle.gear === 'R'
+    const isReverseView = ui.camera === 'reverse'
     const direction: 1 | -1 = isReverseView ? -1 : vehicle.gear === 'R' ? -1 : 1
-    const visible = mode === 'top' || isReverseView || (mode === 'driver' && direction > 0)
+    const visible = showInMode && (inActiveGear || isReverseView)
     group.visible = visible
     if (!visible) return
 
-    const points = projectVehiclePath(vehicle, INDIAN_HATCHBACK, direction, GUIDE_LENGTH, GUIDE_STEPS)
-    const halfWidth = INDIAN_HATCHBACK.width / 2 + 0.18
+    const points = projectVehiclePath(vehicle, profile, direction, GUIDE_LENGTH, GUIDE_STEPS)
+    const halfWidth = profile.width / 2 + 0.14
     const left = group.children[0] as THREE.Line
     const right = group.children[1] as THREE.Line
     const center = group.children[2] as THREE.Line
@@ -95,7 +97,7 @@ function DynamicParkingGuidelines() {
     const centerPositions = center.geometry.getAttribute('position') as THREE.BufferAttribute
 
     const writePoint = (attribute: THREE.BufferAttribute, index: number, x: number, z: number) => {
-      const y = surfaceHeight(z) + 0.045
+      const y = surfaceHeight(z) + 0.035
       attribute.setXYZ(index, x, y, z)
     }
     for (let index = 0; index < points.length; index += 1) {
@@ -126,53 +128,78 @@ function DynamicParkingGuidelines() {
   return <primitive object={group} />
 }
 
-// Parking-space outline for parallel parking.
 export function ParkingSpaceOverlay() {
   const revision = useUI((state) => state.sceneRevision)
+  const mode = useUI((state) => state.mode)
+  const aids = useUI((state) => state.aids)
+  const stepIndex = useUI((state) => state.stepIndex)
   const area = sim.targetArea
   void revision
-  if (!area) return <TrajectoryOverlay />
+
+  const showTeaching = mode === 'practice' && aids.guideLines
 
   return (
     <>
-      <group position={[area.x, surfaceHeight(area.z) + 0.015, area.z]} rotation={[0, area.yaw, 0]}>
-        <DashedLine length={area.length} offset={[-area.width / 2, 0, 0]} rotationY={0} />
-        <DashedLine length={area.length} offset={[area.width / 2, 0, 0]} rotationY={0} />
-        <DashedLine length={area.width} offset={[0, 0, -area.length / 2]} rotationY={Math.PI / 2} />
-        <DashedLine length={area.width} offset={[0, 0, area.length / 2]} rotationY={Math.PI / 2} />
-        {sim.referencePoints.map((point) => {
-          const dx = point.x - area.x
-          const dz = point.z - area.z
-          const x = dx * Math.cos(area.yaw) - dz * Math.sin(area.yaw)
-          const z = dx * Math.sin(area.yaw) + dz * Math.cos(area.yaw)
-          return (
-        <group key={`${point.label}-${point.x}-${point.z}`} position={[x, 0, z]}>
-          <mesh position={[0, 0.08, 0]}>
-            <cylinderGeometry args={[0.12, 0.12, 0.05, 12]} />
-            <meshBasicMaterial color="#f4c84a" />
-          </mesh>
+      {area && (
+        <group position={[area.x, surfaceHeight(area.z) + 0.015, area.z]} rotation={[0, area.yaw, 0]}>
+          {/* Solid crisp white parking bay lines (yellow highlight on pivot corners in Practice) */}
+          <BayLine length={area.length} offset={[-area.width / 2, 0, 0]} rotationY={0} color="#f8fafc" />
+          <BayLine length={area.length} offset={[area.width / 2, 0, 0]} rotationY={0} color="#f8fafc" />
+          <BayLine length={area.width} offset={[0, 0, -area.length / 2]} rotationY={Math.PI / 2} color={showTeaching ? '#facc15' : '#f8fafc'} />
+          <BayLine length={area.width} offset={[0, 0, area.length / 2]} rotationY={Math.PI / 2} color="#f8fafc" />
         </group>
-          )
-        })}
-      </group>
+      )}
+      {showTeaching && <ActiveReferencePin stepIndex={stepIndex} />}
       <TrajectoryOverlay />
     </>
   )
 }
 
+/** 3D vertical yellow beacon + ground ring for the current coaching reference point. */
+function ActiveReferencePin({ stepIndex }: { stepIndex: number }) {
+  const ringRef = useRef<THREE.Mesh>(null!)
+  const pin = sim.referencePoints[Math.min(stepIndex, Math.max(0, sim.referencePoints.length - 1))]
+
+  useFrame(({ clock }) => {
+    if (!ringRef.current) return
+    const pulse = 1 + Math.sin(clock.elapsedTime * 4) * 0.1
+    ringRef.current.scale.set(pulse, pulse, 1)
+  })
+
+  if (!pin || pin.pin === false) return null
+  const y = surfaceHeight(pin.z)
+  return (
+    <group position={[pin.x, y, pin.z]}>
+      <mesh ref={ringRef} position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.32, 0.44, 28]} />
+        <meshBasicMaterial color="#facc15" transparent opacity={0.92} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 0.85, 0]}>
+        <cylinderGeometry args={[0.045, 0.045, 1.65, 12]} />
+        <meshBasicMaterial color="#facc15" transparent opacity={0.78} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 1.72, 0]}>
+        <sphereGeometry args={[0.11, 14, 14]} />
+        <meshBasicMaterial color="#fde047" toneMapped={false} />
+      </mesh>
+    </group>
+  )
+}
+
 function TrajectoryOverlay() {
   const mode = useUI((state) => state.mode)
+  const aids = useUI((state) => state.aids)
   const revision = useUI((state) => state.sceneRevision)
   void revision
-  if (mode === 'exam' || sim.targetTrajectory.length < 2) return null
+  if (mode === 'exam' || !aids.guideLines || sim.targetTrajectory.length < 2) return null
   return (
     <Line
-      points={sim.targetTrajectory.map((point) => [point.x, surfaceHeight(point.z) + 0.035, point.z] as [number, number, number])}
-      color="#64d7b5"
+      points={sim.targetTrajectory.map((point) => [point.x, surfaceHeight(point.z) + 0.028, point.z] as [number, number, number])}
+      color="#e2e8f0"
       lineWidth={2}
       dashed
-      dashSize={0.22}
-      gapSize={0.14}
+      dashSize={0.35}
+      gapSize={0.28}
     />
   )
 }
@@ -181,34 +208,21 @@ function surfaceHeight(z: number): number {
   return sim.gradeOriginY + (sim.gradeOriginZ - z) * sim.roadGrade
 }
 
-function DashedLine({
+function BayLine({
   length,
   offset,
   rotationY,
+  color,
 }: {
   length: number
   offset: [number, number, number]
   rotationY: number
+  color: string
 }) {
-  // Render as a series of short yellow segments.
-  const dashes = []
-  const dashLen = 0.4
-  const gap = 0.3
-  for (let d = -length / 2 + dashLen / 2; d < length / 2; d += dashLen + gap) {
-    dashes.push(d)
-  }
   return (
-    <group position={offset} rotation={[0, rotationY, 0]}>
-      {dashes.map((d, i) => (
-        <mesh
-          key={i}
-          position={[0, 0, d]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
-          <planeGeometry args={[0.12, dashLen]} />
-          <meshBasicMaterial color="#f5d040" />
-        </mesh>
-      ))}
-    </group>
+    <mesh position={offset} rotation={[-Math.PI / 2, rotationY, 0]}>
+      <planeGeometry args={[0.12, length]} />
+      <meshBasicMaterial color={color} />
+    </mesh>
   )
 }

@@ -2,24 +2,27 @@
 // "just drive around" experience still works after adding the drill system.
 
 import type { DrivingDrill } from './DrivingDrill'
-import { INDIA_CONFIG } from '../sim/config'
-import { resetSim, sim } from '../sim/store'
+import { resetSim, sim, useUI } from '../sim/store'
 import { freeDriveObstaclesAt } from '../sim/obstacles'
-import { leftTrafficLaneCenter } from '../sim/road'
+import { getRoadLayout } from '../sim/road'
+
+function freeDriveStartX(): number {
+  const layout = getRoadLayout(sim.roadLanes)
+  const isLeft = useUI.getState().trafficSide === 'LEFT'
+  return isLeft ? layout.laneCenters[0] : layout.laneCenters[layout.laneCenters.length - 1]
+}
 
 export const FreeDriveDrill: DrivingDrill = {
   id: 'free-drive',
   name: 'Free Drive',
   description:
-    'Open-area practice. No objective — just get comfortable with the car, the road, and the controls.',
+    'Open-road practice with 1–6 lanes. Get comfortable with steering, mirrors, lane positioning, and speed control.',
   category: 'manoeuvre',
   icon: '🚗',
   difficulty: 'easy',
   setup: () => {
-    // Indian left-side traffic. Car starts at the left-lane centre.
-    // Start in Drive so the learner can accelerate immediately.
-    resetSim(INDIA_CONFIG, {
-      startPos: { x: leftTrafficLaneCenter(sim.roadLanes), z: 0 },
+    resetSim(undefined, {
+      startPos: { x: freeDriveStartX(), z: 0 },
       heading: 0,
       gear: 'D',
       obstacles: freeDriveObstaclesAt(0, sim.roadLanes),
@@ -27,8 +30,8 @@ export const FreeDriveDrill: DrivingDrill = {
     })
   },
   reset: () => {
-    resetSim(INDIA_CONFIG, {
-      startPos: { x: leftTrafficLaneCenter(sim.roadLanes), z: 0 },
+    resetSim(undefined, {
+      startPos: { x: freeDriveStartX(), z: 0 },
       heading: 0,
       gear: 'D',
       obstacles: freeDriveObstaclesAt(0, sim.roadLanes),
@@ -48,7 +51,7 @@ export const FreeDriveDrill: DrivingDrill = {
       forwardMoves: 0,
       reverseMoves: 0,
       minCurbDistanceM: 0,
-      finalPosition: { x: leftTrafficLaneCenter(sim.roadLanes), z: 0 },
+      finalPosition: { x: freeDriveStartX(), z: 0 },
       finalAngleDeg: 0,
       distanceFromTargetM: 0,
     },

@@ -1,66 +1,60 @@
-// Onboarding overlay — shown when the user first enters the simulator.
-// Addresses the "I couldn't run the car" UX gap: clearly explains that
-// the car starts in Park and how to switch to Drive.
+// Onboarding overlay — shown on first entry into the simulator.
 
 import { useState } from 'react'
 
 export function OnboardingOverlay() {
-  const [dismissed, setDismissed] = useState(false)
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem('pp_onboarding_dismissed') === '1'
+    } catch {
+      return false
+    }
+  })
 
-  // LocalStorage persistence so it doesn't nag every session.
   if (dismissed) return null
 
   const dismiss = () => {
-    try { localStorage.setItem('pp_onboarding_dismissed', '1') } catch {}
+    try {
+      localStorage.setItem('pp_onboarding_dismissed', '1')
+    } catch {}
     setDismissed(true)
   }
 
-  // Check localStorage on mount.
-  if (!dismissed) {
-    try {
-      if (localStorage.getItem('pp_onboarding_dismissed') === '1') {
-        setDismissed(true)
-        return null
-      }
-    } catch {}
-  }
-
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="mx-4 max-w-lg rounded-2xl border border-white/10 bg-slate-900/95 p-6 shadow-2xl">
-        <h2 className="mb-1 text-xl font-bold text-white">Welcome!</h2>
+    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-slate-900/95 p-6 text-white shadow-2xl">
+        <div className="text-[11px] font-bold uppercase tracking-widest text-emerald-300">
+          Cockpit & Mirror Training
+        </div>
+        <h2 className="mt-1 mb-2 text-xl font-bold">How to Practice Spatial Awareness</h2>
         <p className="mb-4 text-sm text-white/70">
-          Here's how to get moving. Select <span className="font-semibold text-amber-300">D (Drive)</span> to pull away.
+          Use all three live mirrors (your car&apos;s side flank is in the inner quarter of each mirror), the 360° top minimap, and the Reverse Camera.
         </p>
 
         <ol className="mb-5 space-y-2.5 text-sm text-white/90">
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">1</span>
-            <span>Use the gear selector to choose <b>D (Drive)</b></span>
+            <span>Shift to <b>D (Drive)</b> or press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">R</kbd> to toggle D / R. The car creeps gently like a real automatic!</span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">2</span>
-            <span>Hold <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">W</kbd> to accelerate</span>
+            <span>Hold <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">W</kbd> for throttle, <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">S</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Space</kbd> to brake.</span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">3</span>
-            <span>Use <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd> to steer, <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Space</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">S</kbd> to brake</span>
+            <span>Steer with <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">A</kbd>/<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">D</kbd>, drag the wheel (holds lock), or tap keys <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">1</kbd>–<kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">7</kbd> for exact turns.</span>
           </li>
           <li className="flex gap-3">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-400 font-bold text-slate-950">4</span>
-            <span>When nearly stopped, press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">R</kbd> to toggle D/R, then hold <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">W</kbd> to move in the selected gear</span>
+            <span>Drag the windshield in 1st-person view to look left/right. Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">P</kbd> or <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">Enter</kbd> when parked.</span>
           </li>
         </ol>
-
-        <p className="mb-4 text-xs text-white/50">
-          Tip: press <kbd className="rounded bg-white/10 px-1 py-0.5 font-mono">C</kbd> to switch views, and <kbd className="rounded bg-white/10 px-1 py-0.5 font-mono">T</kbd> to reset.
-        </p>
 
         <button
           onClick={dismiss}
           className="w-full rounded-xl bg-emerald-400 py-2.5 font-semibold text-slate-950 transition hover:bg-emerald-300"
         >
-          Got it — let's drive
+          Got it — let&apos;s drive
         </button>
       </div>
     </div>

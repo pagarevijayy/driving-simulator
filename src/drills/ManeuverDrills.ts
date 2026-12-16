@@ -1,23 +1,48 @@
+// Scenario-driven driving & parking drills with difficulty scaling,
+// traffic-side symmetry, real parked-car bays, monotonic step checklists,
+// and detailed clearance-based evaluation.
+
 import type { DrivingDrill, DrivingResult, DrillMetrics } from './DrivingDrill'
-import { INDIA_CONFIG } from '../sim/config'
 import { carCorners, type Obstacle } from '../sim/obstacles'
-import { resetSim, sim, type ReferencePoint, type TargetArea } from '../sim/store'
-import { INDIAN_HATCHBACK, type Gear, type VehicleState } from '../sim/vehicle'
+import { resetSim, sim, useUI, type ReferencePoint, type TargetArea } from '../sim/store'
+import { getActiveVehicleProfile, type Gear, type VehicleState } from '../sim/vehicle'
+import { playStepAdvanceSound } from '../sim/audio'
 import { CURB_CENTER_X, CURB_WIDTH, ROAD_LENGTH } from '../sim/road'
 
-interface Scenario {
+interface ScenarioContext {
+  sideSign: number // -1 = left (India/RHD), +1 = right (LHD)
+  carLen: number
+  carWid: number
+  diff: 'NORMAL' | 'HARD' | 'HELL'
+}
+
+interface ScenarioConfig {
   id: string
   name: string
   description: string
   icon: string
   difficulty: 'easy' | 'medium' | 'hard'
+  category: 'parking' | 'manoeuvre'
   start: { x: number; z: number; heading: number; gear: Gear }
   target: TargetArea
   obstacles: Obstacle[]
+  steps: string[]
   references: Omit<ReferencePoint, 'trigger'>[]
-  control?: { x: number; z: number }
+  trajectory?: { x: number; z: number }[]
   roadGrade?: number
   gradeOrigin?: { z: number; y: number }
+  evaluateStep?: (state: VehicleState, currentStep: number) => { nextStep: number; warning?: string | null }
+}
+
+function getContext(): ScenarioContext {
+  const ui = useUI.getState()
+  const profile = getActiveVehicleProfile()
+  return {
+    sideSign: ui.trafficSide === 'LEFT' ? -1 : 1,
+    carLen: profile.length,
+    carWid: profile.width,
+    diff: ui.difficulty,
+  }
 }
 
 const curbObstacles: Obstacle[] = [
@@ -25,162 +50,427 @@ const curbObstacles: Obstacle[] = [
   { id: 'practice-curb-left', kind: 'curb', x: -CURB_CENTER_X, zMin: -ROAD_LENGTH / 2, zMax: ROAD_LENGTH / 2, width: CURB_WIDTH },
 ]
 
-const scenarios: Scenario[] = [
-  {
-    id: 'reverse-bay-parking', name: 'Reverse Bay Parking', icon: '↙', difficulty: 'medium',
-    description: 'Reverse into a marked 90-degree bay, using the rear axle pivot to straighten inside the lines.',
-    start: { x: -1.8, z: -4, heading: 0, gear: 'R' },
-    target: { x: 0, z: 2, width: 2.8, length: 5.4, yaw: 0, kind: 'parking' },
-    obstacles: [
-      { id: 'reverse-bay-left', kind: 'wall', x: -1.65, z: 2, hx: 0.08, hz: 2.8, yaw: 0 },
-      { id: 'reverse-bay-right', kind: 'wall', x: 1.65, z: 2, hx: 0.08, hz: 2.8, yaw: 0 },
-    ],
-    references: [
-      { x: -1.8, z: -1, label: 'Set-up point', instruction: 'Pause level with the near bay line, then reverse slowly.' },
-      { x: -0.7, z: 0.5, label: 'Rear axle pivot', instruction: 'Watch the rear axle: it follows a tighter arc than the front.' },
-      { x: 0, z: 2.5, label: 'Straighten point', instruction: 'Counter-steer as the rear axle reaches the bay centre.' },
-    ],
-    control: { x: -1.6, z: 1.2 },
-  },
-  {
-    id: 'forward-bay-parking', name: 'Forward Bay Parking', icon: '↘', difficulty: 'easy',
-    description: 'Approach a 90-degree bay, turn in at low speed, and finish straight within the markings.',
-    // Keep the complete 1.74 m body inside the 7 m road before the turn.
-    // The previous x=-3.4 spawn put the left side of the car beyond the curb.
-    start: { x: -2.2, z: 6, heading: 0, gear: 'D' },
-    target: { x: 0, z: -1, width: 3, length: 5.5, yaw: 0, kind: 'parking' },
-    obstacles: [
-      { id: 'forward-bay-left', kind: 'wall', x: -1.65, z: -1, hx: 0.08, hz: 2.85, yaw: 0 },
-      { id: 'forward-bay-right', kind: 'wall', x: 1.65, z: -1, hx: 0.08, hz: 2.85, yaw: 0 },
-    ],
-    references: [
-      { x: -2.2, z: 3, label: 'Approach point', instruction: 'Approach slowly and begin the turn before the bay mouth.' },
-      { x: -1.5, z: 0, label: 'Front corner', instruction: 'Keep the front corner clear of the far line.' },
-      { x: 0, z: -1, label: 'Straighten point', instruction: 'Straighten the front wheels before the rear crosses the line.' },
-    ],
-    control: { x: -2.7, z: -1 },
-  },
-  {
-    id: 'angled-parking', name: 'Angled Parking', icon: '◩', difficulty: 'easy',
-    description: 'Enter a diagonal bay smoothly and finish centred, stopped, and aligned with the bay.',
-    // A centred left-lane setup leaves road-edge clearance for the full body.
-    start: { x: -2.2, z: 4, heading: 0, gear: 'D' },
-    target: { x: 0.4, z: -1, width: 3, length: 5.5, yaw: -Math.PI / 6, kind: 'parking' },
-    obstacles: [],
-    references: [
-      { x: -2.2, z: 2, label: 'Entry point', instruction: 'Start the turn when the near bay line reaches your front axle.' },
-      { x: -0.7, z: 0, label: 'Bay centreline', instruction: 'Follow the bay angle, then unwind the steering.' },
-    ],
-    control: { x: -2.8, z: -1 },
-  },
-  {
-    id: 'reverse-s', name: 'Reverse S', icon: 'S', difficulty: 'hard',
-    description: 'Reverse through a narrow S-shaped lane without touching either boundary.',
-    // Reverse travels toward +Z at heading 0, so the finish is placed ahead
-    // of the start. Both poses stay inside the fixed road cross-section.
-    start: { x: -1.35, z: -8, heading: 0, gear: 'R' },
-    target: { x: 1.15, z: 8, width: 2.5, length: 5, yaw: 0, kind: 'finish' },
-    obstacles: [
-      // Four overlapping offset sections on each side form a continuous S corridor.
-      // The walls remain within the ±3.5 m asphalt, leaving ~3 m between
-      // faces for the 1.74 m hatchback and steering corrections.
-      { id: 's-left-a', kind: 'wall', x: -3.05, z: -6, hx: 0.1, hz: 2.1, yaw: 0 },
-      { id: 's-left-b', kind: 'wall', x: -0.55, z: -2, hx: 0.1, hz: 2.1, yaw: 0 },
-      { id: 's-left-c', kind: 'wall', x: -3.05, z: 2, hx: 0.1, hz: 2.1, yaw: 0 },
-      { id: 's-left-d', kind: 'wall', x: -0.55, z: 6, hx: 0.1, hz: 2.1, yaw: 0 },
-      { id: 's-right-a', kind: 'wall', x: 0.35, z: -6, hx: 0.1, hz: 2.1, yaw: 0 },
-      { id: 's-right-b', kind: 'wall', x: 2.85, z: -2, hx: 0.1, hz: 2.1, yaw: 0 },
-      { id: 's-right-c', kind: 'wall', x: 0.35, z: 2, hx: 0.1, hz: 2.1, yaw: 0 },
-      { id: 's-right-d', kind: 'wall', x: 2.85, z: 6, hx: 0.1, hz: 2.1, yaw: 0 },
-    ],
-    references: [
-      { x: -1.35, z: -3, label: 'First turn', instruction: 'Use small steering inputs and watch the rear axle clear the first wall.' },
-      { x: 0.9, z: 0, label: 'Change of arc', instruction: 'Unwind, then steer the opposite way as the rear passes the midpoint.' },
-      { x: 1.15, z: 5, label: 'Exit line', instruction: 'Straighten before the front enters the exit corridor.' },
-    ],
-    control: { x: 0.9, z: 0 },
-  },
-  {
-    id: 'three-point-turn', name: 'Three-Point Turn', icon: '⤺', difficulty: 'medium',
-    description: 'Turn the car around in a confined road using a forward move and reverse correction.',
-    start: { x: -1, z: 2, heading: 0, gear: 'D' },
-    target: { x: 1, z: -1, width: 5.2, length: 5.5, yaw: Math.PI, kind: 'finish' },
-    obstacles: [
-      { id: 'turn-road-left', kind: 'wall', x: -4.5, z: 0, hx: 0.15, hz: 10, yaw: 0 },
-      { id: 'turn-road-right', kind: 'wall', x: 4.5, z: 0, hx: 0.15, hz: 10, yaw: 0 },
-    ],
-    references: [
-      { x: -2.5, z: -1, label: 'Full-lock point', instruction: 'Turn toward the road edge until the front is clear, then stop.' },
-      { x: 1.5, z: 1, label: 'Reverse pivot', instruction: 'Reverse on opposite lock; pivot around the rear axle.' },
-      { x: 1, z: -1, label: 'Finish heading', instruction: 'Select Drive and straighten into the new direction.' },
-    ],
-    control: { x: 3, z: 2 },
-  },
-  {
-    id: 'u-turn', name: 'U-Turn', icon: '↶', difficulty: 'medium',
-    description: 'Complete a controlled U-turn inside the marked turning area without crossing its boundaries.',
-    start: { x: -2.2, z: 4, heading: 0, gear: 'D' },
-    target: { x: 1.8, z: 0, width: 6.2, length: 6.2, yaw: Math.PI, kind: 'finish' },
-    obstacles: [
-      { id: 'uturn-left', kind: 'wall', x: -5.2, z: 0, hx: 0.15, hz: 9, yaw: 0 },
-      { id: 'uturn-right', kind: 'wall', x: 5.2, z: 0, hx: 0.15, hz: 9, yaw: 0 },
-    ],
-    references: [
-      { x: 0, z: 2, label: 'Turn-in point', instruction: 'Begin the turn at low speed and keep the front clear of the edge.' },
-      { x: 3, z: 0, label: 'Rear axle pivot', instruction: 'The rear axle tracks inside the front; leave room for the rear corner.' },
-      { x: 1.8, z: -2, label: 'Exit alignment', instruction: 'Unwind the steering as the car reaches the return lane.' },
-    ],
-    control: { x: 3.5, z: 2 },
-  },
-  {
-    id: 'hill-start', name: 'Hill Start', icon: '↗', difficulty: 'medium',
-    description: 'Hold the car, select Drive, and pull away smoothly inside the hill-start lane.',
-    start: { x: 0, z: 5, heading: 0, gear: 'P' },
-    target: { x: 0, z: -3, width: 3.2, length: 5.5, yaw: 0, kind: 'finish' },
-    roadGrade: 0.08,
-    gradeOrigin: { z: 1, y: 1.06 },
-    obstacles: [
-      { id: 'hill-left', kind: 'wall', x: -1.8, z: 0, hx: 0.1, hz: 9, yaw: 0 },
-      { id: 'hill-right', kind: 'wall', x: 1.8, z: 0, hx: 0.1, hz: 9, yaw: 0 },
-    ],
-    references: [
-      { x: 0, z: 5, label: 'Hold point', instruction: 'Keep the brake held while selecting Drive.' },
-      { x: 0, z: 1, label: 'Moving off', instruction: 'Release the brake as you apply gentle accelerator.' },
-      { x: 0, z: -3, label: 'Stable finish', instruction: 'Stop within the lane and settle the vehicle.' },
-    ],
-  },
-  {
-    id: 'pull-over-reverse', name: 'Pull Over / Reverse', icon: '⇄', difficulty: 'easy',
-    description: 'Pull in close to the curb, stop straight, then reverse along the curb while maintaining clearance.',
-    start: { x: 0, z: 4, heading: 0, gear: 'D' },
-    target: { x: 2.35, z: -3, width: 2.3, length: 5.5, yaw: 0, kind: 'pull-over' },
-    obstacles: curbObstacles,
-    references: [
-      { x: 0.8, z: 1, label: 'Signal and position', instruction: 'Move toward the curb gradually; leave a safe gap.' },
-      { x: 2.35, z: -1, label: 'Curb check', instruction: 'Use the live curb-distance reading to settle 30–50 cm from the curb.' },
-      { x: 2.35, z: -3, label: 'Reverse line', instruction: 'Reverse slowly and keep the vehicle parallel to the curb.' },
-    ],
-    control: { x: 1.5, z: -2 },
-  },
-]
+function buildScenario(id: string): ScenarioConfig {
+  const ctx = getContext()
+  const { sideSign, carLen, carWid, diff } = ctx
+  const bayWidthPad = diff === 'HELL' ? 0.42 : diff === 'HARD' ? 0.62 : 0.92
+  const bayLengthPad = diff === 'HELL' ? 0.65 : diff === 'HARD' ? 0.95 : 1.35
+  const dirWord = sideSign < 0 ? 'Left' : 'Right'
+  const oppWord = sideSign < 0 ? 'Right' : 'Left'
+  const mirrorWord = sideSign < 0 ? 'left' : 'right'
 
-function makeTrajectory(start: Scenario['start'], target: TargetArea, control?: Scenario['control']) {
-  const controlPoint = control ?? { x: (start.x + target.x) / 2, z: (start.z + target.z) / 2 }
-  return Array.from({ length: 25 }, (_, index) => {
-    const t = index / 24
-    const inverse = 1 - t
+  if (id === 'reverse-bay-parking') {
+    const bayW = Math.max(2.35, carWid + bayWidthPad)
+    const bayL = Math.max(5.0, carLen + bayLengthPad)
+    const bayX = sideSign * 2.45
+    const bayYaw = sideSign * (Math.PI / 2) // vehicle backs in facing the aisle (-sideSign * X)
+    const startX = -sideSign * 2.25
+    const startZ = 7.2
+    const pullPastZ = -2.35
+    const bayCenter = { x: bayX, z: 0 }
+
     return {
-      x: inverse * inverse * start.x + 2 * inverse * t * controlPoint.x + t * t * target.x,
-      z: inverse * inverse * start.z + 2 * inverse * t * controlPoint.z + t * t * target.z,
+      id: 'reverse-bay-parking',
+      name: 'Reverse Bay Parking (90°)',
+      icon: '↙',
+      difficulty: 'medium',
+      category: 'parking',
+      description: 'Pull past a 90° bay between two parked cars, angle out or turn full lock, and reverse cleanly inside the lines.',
+      start: { x: startX, z: startZ, heading: 0, gear: 'P' },
+      target: { x: bayX, z: 0, width: bayW, length: bayL, yaw: bayYaw, kind: 'parking' },
+      obstacles: [
+        { id: 'rbay-car-1', kind: 'parkedCar', x: bayX, z: -(bayW / 2 + 1.05), hx: 0.88, hz: 2.15, yaw: bayYaw },
+        { id: 'rbay-car-2', kind: 'parkedCar', x: bayX, z: +(bayW / 2 + 1.05), hx: 0.88, hz: 2.15, yaw: bayYaw },
+        { id: 'rbay-back-wall', kind: 'wall', x: sideSign * 5.2, z: 0, hx: 0.15, hz: 14, yaw: 0 },
+      ],
+      steps: [
+        `Shift to D and drive slowly down the aisle. Stop when your shoulder lines up with the far bay line (yellow pin).`,
+        `Stop completely, shift to R, and steer Full ${dirWord} into the bay.`,
+        `Reverse slowly while checking both side mirrors to keep clear of the parked cars on either side.`,
+        `As the car straightens inside the bay, Center the wheel and use the Reverse Camera to align depth.`,
+        `Stop fully inside the bay lines and shift to P (or click Finish).`,
+      ],
+      references: [
+        { x: startX, z: pullPastZ, label: 'Pull-up alignment' },
+        { x: bayCenter.x, z: 0, label: 'Bay center', pin: false },
+        { x: bayCenter.x, z: 0, label: 'Straighten', pin: false },
+        { x: bayCenter.x, z: 0, label: 'Depth check', pin: false },
+        { x: bayCenter.x, z: 0, label: 'Park', pin: false },
+      ],
+      trajectory: [
+        { x: startX, z: startZ },
+        { x: startX, z: 2.5 },
+        { x: startX, z: pullPastZ },
+        { x: startX + sideSign * 1.4, z: -1.4 },
+        { x: bayX - sideSign * 0.6, z: -0.3 },
+        { x: bayX, z: 0 },
+      ],
+      evaluateStep(state, step) {
+        const stopped = Math.abs(state.velocity) < 0.1
+        const alignedYaw = Math.abs(angleDifference(state.heading, bayYaw)) < 0.25
+        if (step === 0 && state.z <= pullPastZ + 0.8 && stopped) return { nextStep: 1 }
+        if (step === 1 && state.gear === 'R' && (-sideSign * state.steeringAngle) > 0.3) return { nextStep: 2 }
+        if (step === 2 && Math.abs(state.x - bayX) < 1.6 && Math.abs(angleDifference(state.heading, bayYaw)) < 0.45) return { nextStep: 3 }
+        if (step === 3 && alignedYaw && Math.abs(state.x - bayX) < 0.7) return { nextStep: 4 }
+        return { nextStep: step }
+      },
     }
-  })
-}
+  }
 
-function makeReferences(points: Scenario['references']): ReferencePoint[] {
-  return points.map((point) => ({
-    ...point,
-    trigger: (state) => Math.hypot(state.x - point.x, state.z - point.z) < 0.65,
-  }))
+  if (id === 'forward-bay-parking') {
+    const bayW = Math.max(2.4, carWid + bayWidthPad)
+    const bayL = Math.max(5.0, carLen + bayLengthPad)
+    const bayX = sideSign * 2.45
+    const bayYaw = -sideSign * (Math.PI / 2) // nose-in facing curb
+    const startX = -sideSign * 2.45
+    const startZ = 7.4
+    const turnInZ = 2.6
+
+    return {
+      id: 'forward-bay-parking',
+      name: 'Forward Bay Parking (90°)',
+      icon: '↘',
+      difficulty: 'easy',
+      category: 'parking',
+      description: 'Swing wide from the aisle, turn in smoothly before the bay mouth, and straighten cleanly between both parked cars.',
+      start: { x: startX, z: startZ, heading: 0, gear: 'P' },
+      target: { x: bayX, z: 0, width: bayW, length: bayL, yaw: bayYaw, kind: 'parking' },
+      obstacles: [
+        { id: 'fbay-car-1', kind: 'parkedCar', x: bayX, z: -(bayW / 2 + 1.05), hx: 0.88, hz: 2.15, yaw: bayYaw },
+        { id: 'fbay-car-2', kind: 'parkedCar', x: bayX, z: +(bayW / 2 + 1.05), hx: 0.88, hz: 2.15, yaw: bayYaw },
+        { id: 'fbay-back-wall', kind: 'wall', x: sideSign * 5.2, z: 0, hx: 0.15, hz: 14, yaw: 0 },
+      ],
+      steps: [
+        `Shift to D and keep wide on the opposite side of the aisle until your mirror reaches the near bay edge (yellow pin).`,
+        `Steer Full ${dirWord} smoothly into the open bay between the two cars.`,
+        `Watch your ${mirrorWord} mirror so your rear side clears the near car, then Center the wheel as you straighten.`,
+        `Creep forward until fully inside the bay, stop cleanly, and shift to P.`,
+      ],
+      references: [
+        { x: startX, z: turnInZ, label: 'Turn-in point' },
+        { x: bayX - sideSign * 1.2, z: 0.4, label: 'Bay mouth', pin: false },
+        { x: bayX, z: 0, label: 'Center inside bay', pin: false },
+        { x: bayX, z: 0, label: 'Park', pin: false },
+      ],
+      trajectory: [
+        { x: startX, z: startZ },
+        { x: startX, z: turnInZ },
+        { x: startX + sideSign * 1.5, z: 0.9 },
+        { x: bayX, z: 0 },
+      ],
+      evaluateStep(state, step) {
+        if (step === 0 && state.z <= turnInZ + 0.7) return { nextStep: 1 }
+        if (step === 1 && (-sideSign * state.steeringAngle) > 0.3 && state.z <= 2.2) return { nextStep: 2 }
+        if (step === 2 && Math.abs(angleDifference(state.heading, bayYaw)) < 0.25) return { nextStep: 3 }
+        return { nextStep: step }
+      },
+    }
+  }
+
+  if (id === 'angled-parking') {
+    const bayW = Math.max(2.45, carWid + bayWidthPad)
+    const bayL = Math.max(5.1, carLen + bayLengthPad)
+    const bayYaw = -sideSign * (Math.PI / 4) // 45 deg diagonal nose-in
+    const bayX = sideSign * 2.15
+    const startX = -sideSign * 2.15
+    const startZ = 7.0
+    const turnInZ = 3.2
+
+    return {
+      id: 'angled-parking',
+      name: 'Angled Bay Parking (45°)',
+      icon: '◩',
+      difficulty: 'easy',
+      category: 'parking',
+      description: 'Approach a 45° diagonal bay, turn smoothly as your front axle passes the near line, and center between the parked cars.',
+      start: { x: startX, z: startZ, heading: 0, gear: 'P' },
+      target: { x: bayX, z: 0, width: bayW, length: bayL, yaw: bayYaw, kind: 'parking' },
+      obstacles: [
+        { id: 'ang-car-1', kind: 'parkedCar', x: bayX, z: -(bayW * 1.25), hx: 0.88, hz: 2.15, yaw: bayYaw },
+        { id: 'ang-car-2', kind: 'parkedCar', x: bayX, z: +(bayW * 1.25), hx: 0.88, hz: 2.15, yaw: bayYaw },
+        { id: 'ang-wall', kind: 'wall', x: sideSign * 5.2, z: 0, hx: 0.15, hz: 14, yaw: 0 },
+      ],
+      steps: [
+        `Shift to D and approach slowly along the aisle until you reach the yellow entry pin.`,
+        `Steer ${dirWord} (~1 turn) to align with the 45° bay markings.`,
+        `Unwind to Center once aligned between the lines and glide fully into the space.`,
+        `Stop cleanly before the curb/wall and shift to P.`,
+      ],
+      references: [
+        { x: startX, z: turnInZ, label: '45° entry point' },
+        { x: bayX - sideSign * 0.8, z: 0.8, label: 'Bay centerline', pin: false },
+        { x: bayX, z: 0, label: 'Straighten', pin: false },
+        { x: bayX, z: 0, label: 'Park', pin: false },
+      ],
+      trajectory: [
+        { x: startX, z: startZ },
+        { x: startX, z: turnInZ },
+        { x: 0, z: 1.4 },
+        { x: bayX, z: 0 },
+      ],
+      evaluateStep(state, step) {
+        if (step === 0 && state.z <= turnInZ + 0.8) return { nextStep: 1 }
+        if (step === 1 && Math.abs(angleDifference(state.heading, bayYaw)) < 0.28) return { nextStep: 2 }
+        if (step === 2 && Math.hypot(state.x - bayX, state.z) < 1.1) return { nextStep: 3 }
+        return { nextStep: step }
+      },
+    }
+  }
+
+  if (id === 'pulling-out-tight-spot') {
+    const curbInnerX = sideSign * (CURB_CENTER_X - CURB_WIDTH / 2)
+    const parkedX = curbInnerX - sideSign * 1.05
+    const frontGap = diff === 'HELL' ? 0.45 : diff === 'HARD' ? 0.62 : 0.82
+    const rearGap = diff === 'HELL' ? 0.55 : diff === 'HARD' ? 0.8 : 1.05
+    const carHalf = carLen / 2
+    const parkedCarHalf = 2.1
+    const frontCarZ = -(carHalf + frontGap + parkedCarHalf)
+    const rearCarZ = +(carHalf + rearGap + parkedCarHalf)
+    const exitTargetX = -sideSign * 1.45
+    const exitTargetZ = -6.8
+
+    return {
+      id: 'pulling-out-tight-spot',
+      name: 'Pulling Out of a Tight Spot',
+      icon: '↱',
+      difficulty: 'hard',
+      category: 'manoeuvre',
+      description: 'Boxed in between two parked cars! Reverse gently first for front-corner clearance, then steer out smoothly into the lane.',
+      start: { x: parkedX, z: 0, heading: 0, gear: 'P' },
+      target: { x: exitTargetX, z: exitTargetZ, width: 2.6, length: 5.5, yaw: 0, kind: 'finish' },
+      obstacles: [
+        { id: 'tight-front', kind: 'parkedCar', x: parkedX, z: frontCarZ, hx: 0.88, hz: parkedCarHalf, yaw: 0 },
+        { id: 'tight-rear', kind: 'parkedCar', x: parkedX, z: rearCarZ, hx: 0.88, hz: parkedCarHalf, yaw: 0 },
+        ...curbObstacles,
+      ],
+      steps: [
+        `Shift to R and reverse 30–50 cm (watch the Reverse Camera!) to create front bumper clearance.`,
+        `Stop before the rear car, shift to D, and steer Full ${oppWord} toward the lane.`,
+        `Creep forward slowly; check your ${mirrorWord} mirror/front corner to clear the front car's rear bumper.`,
+        `Once your front clears, steer ${dirWord} to straighten into the lane and stop inside the finish zone.`,
+      ],
+      references: [
+        { x: parkedX, z: 0.45, label: 'Reverse clearance', pin: false },
+        { x: parkedX - sideSign * 0.4, z: -1.4, label: 'Swing out', pin: false },
+        { x: exitTargetX, z: -4.0, label: 'Clear front car' },
+        { x: exitTargetX, z: exitTargetZ, label: 'Lane finish', pin: false },
+      ],
+      trajectory: [
+        { x: parkedX, z: 0 },
+        { x: parkedX, z: 0.45 },
+        { x: parkedX - sideSign * 1.1, z: -2.2 },
+        { x: exitTargetX, z: exitTargetZ },
+      ],
+      evaluateStep(state, step) {
+        if (step === 0 && state.z >= 0.28) return { nextStep: 1 }
+        if (step === 1 && state.gear === 'D' && (sideSign * state.steeringAngle) > 0.3) return { nextStep: 2 }
+        if (step === 2 && Math.abs(state.x - exitTargetX) < 0.9 && state.z < -3.0) return { nextStep: 3 }
+        return { nextStep: step }
+      },
+    }
+  }
+
+  if (id === 'reverse-s') {
+    const gapExtra = diff === 'HELL' ? 0 : diff === 'HARD' ? 0.25 : 0.48
+    const shift = gapExtra / 2
+    return {
+      id: 'reverse-s',
+      name: 'Reverse S-Curve',
+      icon: 'S',
+      difficulty: 'hard',
+      category: 'manoeuvre',
+      description: 'Reverse smoothly through a narrow S-shaped corridor using small steering inputs without brushing either boundary.',
+      start: { x: -1.35, z: -8, heading: 0, gear: 'P' },
+      target: { x: 1.15, z: 8, width: 2.6, length: 5.2, yaw: 0, kind: 'finish' },
+      obstacles: [
+        { id: 's-left-a', kind: 'wall', x: -3.05 - shift, z: -6, hx: 0.1, hz: 2.1, yaw: 0 },
+        { id: 's-left-b', kind: 'wall', x: -0.55 - shift, z: -2, hx: 0.1, hz: 2.1, yaw: 0 },
+        { id: 's-left-c', kind: 'wall', x: -3.05 - shift, z: 2, hx: 0.1, hz: 2.1, yaw: 0 },
+        { id: 's-left-d', kind: 'wall', x: -0.55 - shift, z: 6, hx: 0.1, hz: 2.1, yaw: 0 },
+        { id: 's-right-a', kind: 'wall', x: 0.35 + shift, z: -6, hx: 0.1, hz: 2.1, yaw: 0 },
+        { id: 's-right-b', kind: 'wall', x: 2.85 + shift, z: -2, hx: 0.1, hz: 2.1, yaw: 0 },
+        { id: 's-right-c', kind: 'wall', x: 0.35 + shift, z: 2, hx: 0.1, hz: 2.1, yaw: 0 },
+        { id: 's-right-d', kind: 'wall', x: 2.85 + shift, z: 6, hx: 0.1, hz: 2.1, yaw: 0 },
+      ],
+      steps: [
+        `Shift to R and reverse slowly; keep your rear corners centered between the first two walls.`,
+        `Steer gently Right around the first bend while watching the yellow pin in your mirror.`,
+        `Unwind at the midpoint, then steer Left into the second curve.`,
+        `Straighten into the exit box, stop, and shift to P.`,
+      ],
+      references: [
+        { x: -1.35, z: -3.2, label: 'First bend' },
+        { x: 0.9, z: 0, label: 'Midpoint transition' },
+        { x: 1.15, z: 5.0, label: 'Exit alignment' },
+        { x: 1.15, z: 8.0, label: 'Finish box', pin: false },
+      ],
+      trajectory: [
+        { x: -1.35, z: -8 },
+        { x: -1.35, z: -4 },
+        { x: 1.1, z: 0 },
+        { x: -1.1, z: 3.5 },
+        { x: 1.15, z: 8 },
+      ],
+      evaluateStep(state, step) {
+        if (step === 0 && state.z >= -4.0) return { nextStep: 1 }
+        if (step === 1 && state.z >= -0.4) return { nextStep: 2 }
+        if (step === 2 && state.z >= 4.5) return { nextStep: 3 }
+        return { nextStep: step }
+      },
+    }
+  }
+
+  if (id === 'three-point-turn') {
+    const roadHalf = diff === 'HELL' ? 4.1 : diff === 'HARD' ? 4.4 : 4.8
+    return {
+      id: 'three-point-turn',
+      name: 'Three-Point Turn',
+      icon: '⤺',
+      difficulty: 'medium',
+      category: 'manoeuvre',
+      description: 'Turn 180° inside a confined road width using Forward -> Reverse -> Forward without hitting the curb walls.',
+      start: { x: -1.2, z: 2.5, heading: 0, gear: 'P' },
+      target: { x: 1.2, z: -1.0, width: 4.8, length: 5.6, yaw: Math.PI, kind: 'finish' },
+      obstacles: [
+        { id: 'turn-road-left', kind: 'wall', x: -roadHalf, z: 0, hx: 0.15, hz: 12, yaw: 0 },
+        { id: 'turn-road-right', kind: 'wall', x: roadHalf, z: 0, hx: 0.15, hz: 12, yaw: 0 },
+      ],
+      steps: [
+        `Shift to D, steer Full Right, and drive slowly across toward the right edge; stop before the wall.`,
+        `Shift to R, steer Full Left, and reverse across until facing nearly opposite.`,
+        `Stop, shift to D, steer Right to straighten into the return lane, and finish inside the box.`,
+      ],
+      references: [
+        { x: 2.4, z: -0.5, label: 'Forward lock point' },
+        { x: -2.0, z: 0.5, label: 'Reverse lock point' },
+        { x: 1.2, z: -1.0, label: 'Finish heading', pin: false },
+      ],
+      trajectory: [
+        { x: -1.2, z: 2.5 },
+        { x: 2.6, z: -0.5 },
+        { x: -1.8, z: 1.0 },
+        { x: 1.2, z: -1.0 },
+      ],
+      evaluateStep(state, step) {
+        if (step === 0 && state.x >= 1.4 && Math.abs(state.velocity) < 0.15) return { nextStep: 1 }
+        if (step === 1 && state.gear === 'R' && Math.abs(angleDifference(state.heading, Math.PI)) < 1.1 && state.x < 0) return { nextStep: 2 }
+        return { nextStep: step }
+      },
+    }
+  }
+
+  if (id === 'u-turn') {
+    const roadHalf = diff === 'HELL' ? 4.8 : diff === 'HARD' ? 5.2 : 5.7
+    return {
+      id: 'u-turn',
+      name: 'U-Turn',
+      icon: '↶',
+      difficulty: 'medium',
+      category: 'manoeuvre',
+      description: 'Execute a smooth single-arc U-turn inside the marked width without mounting either boundary.',
+      start: { x: -2.3, z: 4.5, heading: 0, gear: 'P' },
+      target: { x: 2.0, z: 1.0, width: 5.5, length: 6.0, yaw: Math.PI, kind: 'finish' },
+      obstacles: [
+        { id: 'uturn-left', kind: 'wall', x: -roadHalf, z: 0, hx: 0.15, hz: 10, yaw: 0 },
+        { id: 'uturn-right', kind: 'wall', x: roadHalf, z: 0, hx: 0.15, hz: 10, yaw: 0 },
+      ],
+      steps: [
+        `Shift to D, keep wide left, and begin steering Full Right at low speed.`,
+        `Watch the outer front corner as you sweep across the apex.`,
+        `Unwind to Center as you enter the return lane, stop in the finish box, and shift to P.`,
+      ],
+      references: [
+        { x: -1.2, z: 1.8, label: 'Apex sweep' },
+        { x: 2.0, z: -1.2, label: 'Return alignment' },
+        { x: 2.0, z: 1.0, label: 'Finish box', pin: false },
+      ],
+      trajectory: [
+        { x: -2.3, z: 4.5 },
+        { x: -1.6, z: 0.5 },
+        { x: 0.2, z: -2.2 },
+        { x: 2.0, z: -0.6 },
+        { x: 2.0, z: 1.0 },
+      ],
+      evaluateStep(state, step) {
+        if (step === 0 && Math.abs(state.heading) > 0.9) return { nextStep: 1 }
+        if (step === 1 && Math.abs(angleDifference(state.heading, Math.PI)) < 0.4) return { nextStep: 2 }
+        return { nextStep: step }
+      },
+    }
+  }
+
+  if (id === 'hill-start') {
+    return {
+      id: 'hill-start',
+      name: 'Hill Start',
+      icon: '↗',
+      difficulty: 'medium',
+      category: 'manoeuvre',
+      description: 'Hold position on an 8% incline, shift cleanly to D, apply gentle throttle without rolling back, and stop in the top bay.',
+      start: { x: 0, z: 5, heading: 0, gear: 'P' },
+      target: { x: 0, z: -3, width: 3.2, length: 5.5, yaw: 0, kind: 'finish' },
+      roadGrade: 0.08,
+      gradeOrigin: { z: 1, y: 1.06 },
+      obstacles: [
+        { id: 'hill-left', kind: 'wall', x: -1.85, z: 0, hx: 0.1, hz: 9, yaw: 0 },
+        { id: 'hill-right', kind: 'wall', x: 1.85, z: 0, hx: 0.1, hz: 9, yaw: 0 },
+      ],
+      steps: [
+        `Hold Brake (S/Space) while shifting from P to D so the car does not roll backward.`,
+        `Apply gentle Throttle (W) as you release Brake to climb smoothly up the ramp.`,
+        `Stop inside the upper finish box and shift to P.`,
+      ],
+      references: [
+        { x: 0, z: 2.5, label: 'Climb point' },
+        { x: 0, z: -3, label: 'Finish box' },
+      ],
+      trajectory: [
+        { x: 0, z: 5 },
+        { x: 0, z: 1 },
+        { x: 0, z: -3 },
+      ],
+      evaluateStep(state, step) {
+        if (step === 0 && state.gear === 'D' && state.velocity > 0.2) return { nextStep: 1 }
+        if (step === 1 && state.z <= 0) return { nextStep: 2 }
+        return { nextStep: step }
+      },
+    }
+  }
+
+  // Default: pull-over-reverse
+  const curbInnerX = sideSign * (CURB_CENTER_X - CURB_WIDTH / 2)
+  const targetX = curbInnerX - sideSign * (carWid / 2 + 0.28)
+  const startX = -sideSign * 1.1
+  return {
+    id: 'pull-over-reverse',
+    name: 'Pull Over & Curb Reverse',
+    icon: '⇄',
+    difficulty: 'easy',
+    category: 'manoeuvre',
+    description: 'Pull cleanly beside the curb within 50 cm using your side mirror, then reverse straight along the curb.',
+    start: { x: startX, z: 5, heading: 0, gear: 'P' },
+    target: { x: targetX, z: -3, width: 2.35, length: 5.4, yaw: 0, kind: 'pull-over' },
+    obstacles: curbObstacles,
+    steps: [
+      `Shift to D and steer gently toward the ${mirrorWord} curb while watching your ${mirrorWord} mirror.`,
+      `Straighten out 20–40 cm from the curb inside the bay.`,
+      `Stop cleanly within 50 cm of the curb and shift to P.`,
+    ],
+    references: [
+      { x: targetX, z: 0.5, label: 'Curb approach' },
+      { x: targetX, z: -3, label: 'Curb finish' },
+    ],
+    trajectory: [
+      { x: startX, z: 5 },
+      { x: targetX, z: 0.5 },
+      { x: targetX, z: -3 },
+    ],
+    evaluateStep(state, step) {
+      if (step === 0 && Math.abs(state.x - targetX) < 0.7) return { nextStep: 1 }
+      if (step === 1 && state.z <= -1.5 && Math.abs(state.heading) < 0.14) return { nextStep: 2 }
+      return { nextStep: step }
+    },
+  }
 }
 
 function angleDifference(a: number, b: number): number {
@@ -188,98 +478,172 @@ function angleDifference(a: number, b: number): number {
 }
 
 export function scoreTargetArea(state: VehicleState, target: TargetArea): DrivingResult {
+  const profile = getActiveVehicleProfile()
   const corners = carCorners(
     state.x,
     state.z,
     state.heading,
-    INDIAN_HATCHBACK.length,
-    INDIAN_HATCHBACK.width,
+    profile.length,
+    profile.width,
   )
   const c = Math.cos(target.yaw)
   const s = Math.sin(target.yaw)
-  const margin = 0.04
-  const inside = corners.every((point) => {
+  const margin = 0.02
+
+  let minLocalX = Infinity
+  let maxLocalX = -Infinity
+  let minLocalZ = Infinity
+  let maxLocalZ = -Infinity
+
+  for (const point of corners) {
     const dx = point.x - target.x
     const dz = point.z - target.z
     const localX = dx * c - dz * s
     const localZ = dx * s + dz * c
-    return Math.abs(localX) <= target.width / 2 - margin && Math.abs(localZ) <= target.length / 2 - margin
-  })
-  const angleLimit = target.kind === 'pull-over' ? 8 : 10
+    if (localX < minLocalX) minLocalX = localX
+    if (localX > maxLocalX) maxLocalX = localX
+    if (localZ < minLocalZ) minLocalZ = localZ
+    if (localZ > maxLocalZ) maxLocalZ = localZ
+  }
+
+  const leftClearanceM = target.width / 2 + minLocalX
+  const rightClearanceM = target.width / 2 - maxLocalX
+  const frontClearanceM = target.length / 2 + minLocalZ
+  const rearClearanceM = target.length / 2 - maxLocalZ
+
+  const inside =
+    leftClearanceM >= -margin &&
+    rightClearanceM >= -margin &&
+    frontClearanceM >= -margin &&
+    rearClearanceM >= -margin
+
+  const angleLimit = target.kind === 'pull-over' ? 7 : 9
   const angleDeg = Math.abs(angleDifference(state.heading, target.yaw)) * 180 / Math.PI
   const stopped = Math.abs(state.velocity) < 0.12
-  const curbOkay = target.kind !== 'pull-over' || (sim.curbDist <= 0.5 && sim.curbDist >= 0)
+  const curbOkay = target.kind !== 'pull-over' || (sim.curbDist <= 0.5 && sim.curbDist >= 0.02)
   const positioned = inside && angleDeg <= angleLimit && curbOkay
-  const passed = positioned && stopped && sim.collisionCount === 0 && sim.correctionCount <= 2
+  const passed = positioned && stopped && sim.collisionCount === 0 && sim.correctionCount <= 3
   const minCurb = Math.min(sim.minCurbDist, sim.curbDist, 99)
+
   const metrics: DrillMetrics = {
     timeSeconds: sim.time,
     collisions: sim.collisionCount,
     corrections: sim.correctionCount,
     forwardMoves: sim.forwardMoves,
     reverseMoves: sim.reverseMoves,
+    gearShifts: sim.gearShifts,
     minCurbDistanceM: Number.isFinite(minCurb) ? minCurb : 99,
     finalPosition: { x: state.x, z: state.z },
     finalAngleDeg: angleDifference(state.heading, target.yaw) * 180 / Math.PI,
     distanceFromTargetM: Math.hypot(state.x - target.x, state.z - target.z),
+    leftClearanceM,
+    rightClearanceM,
+    frontClearanceM,
+    rearClearanceM,
   }
-  const message = passed
-    ? 'Manoeuvre complete. Clean finish.'
-    : !stopped
-      ? 'Stop the vehicle before submitting the manoeuvre.'
-      : !inside
-        ? 'The full vehicle footprint is not inside the marked area.'
-        : angleDeg > angleLimit
-          ? `Straighten the vehicle to within ${angleLimit} degrees.`
-          : target.kind === 'pull-over' && !curbOkay
-            ? 'Finish between 0 and 0.5 metres from the curb.'
-            : sim.collisionCount > 0
-              ? 'The manoeuvre has a contact recorded. Reset to make another attempt.'
-              : 'Too many direction changes. Reset and try a cleaner approach.'
+
+  let message: string
+  if (passed) {
+    message = `Clean park! Angle ${Math.abs(metrics.finalAngleDeg).toFixed(1)}°, ${sim.correctionCount} corrections.`
+  } else if (!stopped) {
+    message = 'Bring the vehicle to a complete stop before finishing.'
+  } else if (sim.collisionCount > 0) {
+    message = `${sim.collisionCount} contact${sim.collisionCount > 1 ? 's' : ''} recorded during this attempt.`
+  } else if (!inside) {
+    const outSides: string[] = []
+    if (leftClearanceM < 0) outSides.push(`left side (${Math.abs(leftClearanceM * 100).toFixed(0)} cm over)`)
+    if (rightClearanceM < 0) outSides.push(`right side (${Math.abs(rightClearanceM * 100).toFixed(0)} cm over)`)
+    if (frontClearanceM < 0) outSides.push(`front (${Math.abs(frontClearanceM * 100).toFixed(0)} cm over)`)
+    if (rearClearanceM < 0) outSides.push(`rear (${Math.abs(rearClearanceM * 100).toFixed(0)} cm over)`)
+    message = `Not fully inside the bay yet: ${outSides.join(', ')}.`
+  } else if (angleDeg > angleLimit) {
+    message = `Vehicle is angled ${angleDeg.toFixed(1)}° — straighten to within ${angleLimit}°.`
+  } else if (target.kind === 'pull-over' && !curbOkay) {
+    message = 'Finish between 2 cm and 50 cm from the curb.'
+  } else {
+    message = 'Too many forward/reverse corrections — reset and try a smoother single-line entry.'
+  }
+
   return { completed: true, passed, message, metrics }
 }
 
-function createScenarioDrill(scenario: Scenario): DrivingDrill {
-  const setup = () => resetSim(INDIA_CONFIG, {
-    startPos: { x: scenario.start.x, z: scenario.start.z },
-    heading: scenario.start.heading,
-    gear: scenario.start.gear,
-    obstacles: scenario.obstacles,
-    drillId: scenario.id,
-    targetArea: scenario.target,
-    targetTrajectory: makeTrajectory(scenario.start, scenario.target, scenario.control),
-    referencePoints: makeReferences(scenario.references),
-    roadGrade: scenario.roadGrade,
-    gradeOrigin: scenario.gradeOrigin,
-  })
+const SCENARIO_IDS = [
+  'reverse-bay-parking',
+  'forward-bay-parking',
+  'angled-parking',
+  'pulling-out-tight-spot',
+  'reverse-s',
+  'three-point-turn',
+  'u-turn',
+  'hill-start',
+  'pull-over-reverse',
+] as const
+
+function createDynamicScenarioDrill(id: string): DrivingDrill {
+  const initial = buildScenario(id)
+  const setup = () => {
+    const scenario = buildScenario(id)
+    resetSim(undefined, {
+      startPos: { x: scenario.start.x, z: scenario.start.z },
+      heading: scenario.start.heading,
+      gear: scenario.start.gear,
+      brakeLatched: false,
+      obstacles: scenario.obstacles,
+      drillId: scenario.id,
+      targetArea: scenario.target,
+      targetTrajectory: scenario.trajectory ?? [],
+      referencePoints: scenario.references,
+      roadGrade: scenario.roadGrade,
+      gradeOrigin: scenario.gradeOrigin,
+    })
+  }
+
   return {
-    id: scenario.id,
-    name: scenario.name,
-    description: scenario.description,
-    category: scenario.id === 'reverse-s' || scenario.id.includes('turn') || scenario.id === 'hill-start'
-      ? 'manoeuvre'
-      : 'parking',
-    icon: scenario.icon,
-    difficulty: scenario.difficulty,
+    id: initial.id,
+    name: initial.name,
+    description: initial.description,
+    category: initial.category,
+    icon: initial.icon,
+    difficulty: initial.difficulty,
     setup,
     reset: setup,
-    update: () => {},
-    getCoaching(state) {
-      if (Math.abs(state.velocity) > 2.3) {
-        return { what: 'Slow down before making the next steering correction.', why: 'Low speed gives you time to track the rear axle and clear the boundaries.' }
+    update(state) {
+      const scenario = buildScenario(id)
+      if (!scenario.evaluateStep) return
+      const evalRes = scenario.evaluateStep(state, sim.stepIndex)
+      sim.coachingWarning = evalRes.warning ?? null
+      if (evalRes.nextStep > sim.stepIndex) {
+        sim.stepIndex = evalRes.nextStep
+        if (useUI.getState().soundEnabled && useUI.getState().mode === 'practice') {
+          playStepAdvanceSound()
+        }
       }
-      const next = sim.referencePoints.find((point) => !point.trigger?.(state))
-      if (next?.instruction) return { what: next.instruction, why: `Reference point: ${next.label}.`, when: 'now' }
-      const delta = angleDifference(state.heading, scenario.target.yaw)
-      if (Math.abs(delta) > 0.18) {
-        return { what: 'Counter-steer gently to align with the marked finish area.', why: 'Compare the vehicle centreline with the target-area angle.' }
-      }
-      return { what: 'Settle the vehicle fully inside the marked area, then use Finish to check the result.', when: 'now' }
     },
-    evaluate: (state) => scoreTargetArea(state, scenario.target),
-    getTargetTrajectory: () => makeTrajectory(scenario.start, scenario.target, scenario.control),
-    getReferencePoints: () => makeReferences(scenario.references),
+    getSteps() {
+      return buildScenario(id).steps
+    },
+    getCoaching(state) {
+      const scenario = buildScenario(id)
+      if (Math.abs(state.velocity) > 2.4) {
+        return {
+          what: 'Slow down before turning — creep pace gives you precise mirror alignment.',
+          why: 'High speed leaves less time to unwind the wheel.',
+          when: 'now',
+        }
+      }
+      const idx = Math.min(sim.stepIndex, scenario.steps.length - 1)
+      return {
+        what: sim.coachingWarning ?? scenario.steps[idx],
+        why: `Step ${idx + 1} of ${scenario.steps.length}`,
+        when: 'now',
+        warning: sim.coachingWarning ?? undefined,
+      }
+    },
+    evaluate: (state) => {
+      const scenario = buildScenario(id)
+      return scoreTargetArea(state, sim.targetArea ?? scenario.target)
+    },
   }
 }
 
-export const ManeuverDrills = scenarios.map(createScenarioDrill)
+export const ManeuverDrills: DrivingDrill[] = SCENARIO_IDS.map(createDynamicScenarioDrill)
