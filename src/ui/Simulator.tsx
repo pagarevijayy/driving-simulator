@@ -20,6 +20,7 @@ import type { CoachingInstruction } from '../drills/DrivingDrill'
 import type { RoadLaneCount } from '../sim/road'
 import { OnboardingOverlay } from './OnboardingOverlay'
 import { SetupModal } from './SetupModal'
+import { trackDrillCompleted } from '../analytics/posthog'
 
 const ALL_DRILLS = [ParallelParkingDrill, ...ManeuverDrills, FreeDriveDrill]
 
@@ -101,14 +102,25 @@ export default function Simulator({ onExit }: Props) {
     const attemptResult = drill.evaluate(sim.vehicle)
     sim.completion = attemptResult
     setResult(attemptResult)
-    if (attemptResult.passed && useUI.getState().soundEnabled) {
+    const ui = useUI.getState()
+    trackDrillCompleted({
+      drillId: drill.id,
+      drillName: drill.name,
+      mode: ui.mode,
+      vehicleId: ui.vehicleId,
+      difficulty: ui.difficulty,
+      trafficSide: ui.trafficSide,
+      result: attemptResult,
+      isDemo: false,
+    })
+    if (attemptResult.passed && ui.soundEnabled) {
       playPassSound()
     }
     saveAttempt({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       drillId: drill.id,
       drillName: drill.name,
-      mode: useUI.getState().mode,
+      mode: ui.mode,
       recordedAt: Date.now(),
       result: attemptResult,
     })

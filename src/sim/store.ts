@@ -30,6 +30,11 @@ import type { DrivingResult } from '../drills/DrivingDrill'
 import type { RoadLaneCount } from './road'
 import type { HudLayoutOffsets, MovablePanelId, PanelOffset } from './pipLayout'
 import { playGearShiftSound, playSteerPresetSound } from './audio'
+import {
+  trackDrillStarted,
+  trackModeChanged,
+  trackSettingChanged,
+} from '../analytics/posthog'
 
 const DEFAULT_SENSORS: UltrasonicZones = {
   frontLeft: 2.5,
@@ -333,6 +338,15 @@ export const useUI = create<UIState>((set, get) => ({
     sim.demoActive = false
     sim.demoPaused = false
     sim.demoStatus = null
+    const ui = get()
+    trackDrillStarted({
+      drillId: sim.drillId,
+      mode: ui.mode,
+      vehicleId: ui.vehicleId,
+      difficulty: ui.difficulty,
+      trafficSide: ui.trafficSide,
+      trigger: 'reset',
+    })
     set((s) => ({
       resetCount: s.resetCount + 1,
       completionVisible: false,
@@ -347,6 +361,9 @@ export const useUI = create<UIState>((set, get) => ({
   },
   markStarted: () => set({ started: true }),
   setMode: (m) => {
+    if (get().mode !== m) {
+      trackModeChanged(m, sim.drillId)
+    }
     sim.isTestMode = m === 'exam'
     set((s) => ({
       mode: m,
@@ -355,19 +372,36 @@ export const useUI = create<UIState>((set, get) => ({
     }))
   },
   setVehicleId: (id) => {
+    if (get().vehicleId !== id) {
+      trackSettingChanged('vehicle', id)
+    }
     setActiveVehicleId(id)
     set({ vehicleId: id })
   },
   setDifficulty: (d) => {
+    if (get().difficulty !== d) {
+      trackSettingChanged('difficulty', d)
+    }
     sim.traffic = { ...sim.traffic, difficulty: d }
     set({ difficulty: d })
   },
-  setCreep: (c) => set({ creep: c }),
+  setCreep: (c) => {
+    if (get().creep !== c) {
+      trackSettingChanged('creep', c)
+    }
+    set({ creep: c })
+  },
   setUnits: (u) => {
+    if (get().units !== u) {
+      trackSettingChanged('units', u)
+    }
     sim.traffic = { ...sim.traffic, units: u }
     set({ units: u })
   },
   setTrafficSide: (side) => {
+    if (get().trafficSide !== side) {
+      trackSettingChanged('traffic_side', side)
+    }
     const base = side === 'LEFT' ? INDIA_CONFIG : RIGHT_TRAFFIC_CONFIG
     sim.traffic = {
       ...base,

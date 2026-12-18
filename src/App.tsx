@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import LandingPage from './ui/LandingPage'
 import Simulator from './ui/Simulator'
-import { sim } from './sim/store'
+import { sim, useUI } from './sim/store'
+import {
+  trackDrillStarted,
+  trackSimulatorEntered,
+  trackSimulatorExited,
+} from './analytics/posthog'
 
 const VALID_DRILL_IDS = new Set([
   'parallel-parking',
@@ -35,6 +40,23 @@ function getInitialState(): boolean {
 
 export default function App() {
   const [started, setStarted] = useState(getInitialState)
+  const trackedInitialEntry = useRef(false)
+
+  useEffect(() => {
+    if (started && !trackedInitialEntry.current) {
+      trackedInitialEntry.current = true
+      const ui = useUI.getState()
+      trackSimulatorEntered(sim.drillId, 'deep_link')
+      trackDrillStarted({
+        drillId: sim.drillId,
+        mode: ui.mode,
+        vehicleId: ui.vehicleId,
+        difficulty: ui.difficulty,
+        trafficSide: ui.trafficSide,
+        trigger: 'entry',
+      })
+    }
+  }, [])
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
@@ -63,10 +85,21 @@ export default function App() {
       url.searchParams.set('drill', targetDrill)
       window.history.pushState({ view: 'simulator', drillId: targetDrill }, '', `${url.pathname}${url.search}`)
     }
+    const ui = useUI.getState()
+    trackSimulatorEntered(targetDrill, 'landing')
+    trackDrillStarted({
+      drillId: targetDrill,
+      mode: ui.mode,
+      vehicleId: ui.vehicleId,
+      difficulty: ui.difficulty,
+      trafficSide: ui.trafficSide,
+      trigger: 'entry',
+    })
     setStarted(true)
   }, [])
 
   const handleExit = useCallback(() => {
+    trackSimulatorExited(sim.drillId)
     if (typeof window !== 'undefined') {
       const state = window.history.state as { view?: string } | null
       if (state?.view === 'simulator') {

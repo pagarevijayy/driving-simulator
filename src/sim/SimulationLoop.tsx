@@ -17,6 +17,12 @@ import { ParallelParkingDrill } from '../drills/ParallelParkingDrill'
 import { ManeuverDrills } from '../drills/ManeuverDrills'
 import { saveAttempt } from '../drills/attemptHistory'
 import {
+  trackDemoStarted,
+  trackDrillAbandoned,
+  trackDrillCompleted,
+  trackDrillStarted,
+} from '../analytics/posthog'
+import {
   createDemoState,
   getDemoContextFromSim,
   isDrillDemoSupported,
@@ -43,6 +49,16 @@ export function setActiveDrill(id: string): void {
     recordUnfinishedAttempt()
     activeDrill = drill
     activeDrill.setup()
+    const ui = useUI.getState()
+    trackDrillStarted({
+      drillId: drill.id,
+      drillName: drill.name,
+      mode: ui.mode,
+      vehicleId: ui.vehicleId,
+      difficulty: ui.difficulty,
+      trafficSide: ui.trafficSide,
+      trigger: 'select',
+    })
   }
 }
 
@@ -69,6 +85,7 @@ export function startDrillDemo(drillId?: string): void {
   activeDrill = target
   activeDrill.setup()
   activeDemo = createDemoState(target.id)
+  trackDemoStarted(target.id, ui.demoSpeed)
   ui.setDemoState({
     demoActive: true,
     demoPaused: false,
@@ -238,6 +255,16 @@ export function SimulationLoop() {
             isDemoResult: true,
           })
           uiState.setResult(demoResult)
+          trackDrillCompleted({
+            drillId: activeDrill.id,
+            drillName: activeDrill.name,
+            mode: uiState.mode,
+            vehicleId: uiState.vehicleId,
+            difficulty: uiState.difficulty,
+            trafficSide: uiState.trafficSide,
+            result: demoResult,
+            isDemo: true,
+          })
           if (demoResult.passed && uiState.soundEnabled) {
             playPassSound()
           }
@@ -344,11 +371,19 @@ export const DRILL_LIST = Object.values(DRILLS)
 function recordUnfinishedAttempt(): void {
   if (sim.demoActive || sim.drillId === 'free-drive' || sim.time <= 1 || sim.completion !== null) return
   const result = activeDrill.evaluate(sim.vehicle)
+  const mode = useUI.getState().mode
+  trackDrillAbandoned({
+    drillId: activeDrill.id,
+    drillName: activeDrill.name,
+    mode,
+    timeSec: sim.time,
+    collisions: sim.collisionCount,
+  })
   saveAttempt({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     drillId: activeDrill.id,
     drillName: activeDrill.name,
-    mode: useUI.getState().mode,
+    mode,
     recordedAt: Date.now(),
     result: { ...result, completed: false, passed: false, message: 'Attempt ended before finishing.' },
   })
