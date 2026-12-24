@@ -2,7 +2,7 @@
 
 > Free 3D browser driving and parking simulator for learning real-world mirror judgement, spatial awareness, and tight-spot manoeuvres. Runs instantaneously in desktop and mobile browsers with zero sign-up or installation.
 
-- Live App: https://driving.technologypro.in/
+- Live App: https://driving.vijaypagare.in/
 - Price: Free & Unlimited
 - Traffic Modes: Right-Hand Drive (Left-side traffic: India, UK, Australia, Japan) & Left-Hand Drive (Right-side traffic: US, Canada, Europe, UAE)
 - Vehicles: Tata Altroz Hatchback (3.99 m), Midsize Sedan (4.50 m), SUV (4.75 m)
@@ -10,17 +10,17 @@
 
 ## Drills & Direct Play Links
 
-- [Parallel Parking](https://driving.technologypro.in/?drill=parallel-parking): Reverse into a curb-side space between two parked cars using mirror alignment cues.
-- [Reverse Bay Parking (90°)](https://driving.technologypro.in/?drill=reverse-bay-parking): Back cleanly between two cars into a 90-degree perpendicular bay.
-- [Forward Bay Parking (90°)](https://driving.technologypro.in/?drill=forward-bay-parking): Swing wide and pull straight into a 90-degree parking bay.
-- [Angled Bay Parking (45°)](https://driving.technologypro.in/?drill=angled-parking): Enter a 45-degree diagonal stall cleanly.
-- [Pulling Out of a Tight Spot](https://driving.technologypro.in/?drill=pulling-out-tight-spot): Exit a boxed-in parallel space using slow-speed edge clearance.
-- [Reverse S-Curve](https://driving.technologypro.in/?drill=reverse-s): Reverse smoothly through an alternating S-shaped corridor (RTO H-track / S-track practice).
-- [Three-Point Turn](https://driving.technologypro.in/?drill=three-point-turn): Turn 180 degrees inside a narrow street without hitting curbs.
-- [U-Turn](https://driving.technologypro.in/?drill=u-turn): Complete a single-arc U-turn inside marked width boundaries.
-- [Hill Start](https://driving.technologypro.in/?drill=hill-start): Hold position on an 8% incline and climb cleanly without rolling back.
-- [Pull Over & Curb Reverse](https://driving.technologypro.in/?drill=pull-over-reverse): Pull beside the curb within 50 cm using side mirrors, then reverse straight.
-- [Free Drive](https://driving.technologypro.in/?drill=free-drive): Open-road practice with selectable 1, 2, 4, or 6 lanes.
+- [Parallel Parking](https://driving.vijaypagare.in/?drill=parallel-parking): Reverse into a curb-side space between two parked cars using mirror alignment cues.
+- [Reverse Bay Parking (90°)](https://driving.vijaypagare.in/?drill=reverse-bay-parking): Back cleanly between two cars into a 90-degree perpendicular bay.
+- [Forward Bay Parking (90°)](https://driving.vijaypagare.in/?drill=forward-bay-parking): Swing wide and pull straight into a 90-degree parking bay.
+- [Angled Bay Parking (45°)](https://driving.vijaypagare.in/?drill=angled-parking): Enter a 45-degree diagonal stall cleanly.
+- [Pulling Out of a Tight Spot](https://driving.vijaypagare.in/?drill=pulling-out-tight-spot): Exit a boxed-in parallel space using slow-speed edge clearance.
+- [Reverse S-Curve](https://driving.vijaypagare.in/?drill=reverse-s): Reverse smoothly through an alternating S-shaped corridor (RTO H-track / S-track practice).
+- [Three-Point Turn](https://driving.vijaypagare.in/?drill=three-point-turn): Turn 180 degrees inside a narrow street without hitting curbs.
+- [U-Turn](https://driving.vijaypagare.in/?drill=u-turn): Complete a single-arc U-turn inside marked width boundaries.
+- [Hill Start](https://driving.vijaypagare.in/?drill=hill-start): Hold position on an 8% incline and climb cleanly without rolling back.
+- [Pull Over & Curb Reverse](https://driving.vijaypagare.in/?drill=pull-over-reverse): Pull beside the curb within 50 cm using side mirrors, then reverse straight.
+- [Free Drive](https://driving.vijaypagare.in/?drill=free-drive): Open-road practice with selectable 1, 2, 4, or 6 lanes.
 
 ## Key Capabilities
 
