@@ -1,6 +1,6 @@
 # Practice Parking — 3D Browser Driving & Parking Simulator
 
-**Live App:** [driving.technologypro.in](https://driving.technologypro.in) · **Direct Drill:** [Parallel Parking](https://driving.technologypro.in/?drill=parallel-parking) · **Architecture Deep-Dive:** [docs/ARCHITECTURE_QA.md](docs/ARCHITECTURE_QA.md)
+**Live App:** [driving.vijaypagare.in](https://driving.vijaypagare.in) · **Direct Drill:** [Parallel Parking](https://driving.vijaypagare.in/?drill=parallel-parking) · **Architecture Deep-Dive:** [docs/ARCHITECTURE_QA.md](docs/ARCHITECTURE_QA.md)
 
 Zero-backend, real-time 3D driving and parking simulator built in the browser with **React 18**, **TypeScript (`strict`)**, **Three.js / React Three Fiber**, **Zustand**, and **Tailwind CSS**. Designed to teach mirror judgement and low-speed spatial awareness across **10 structured manoeuvres + infinite Free Drive**, supporting both **Right-Hand Drive (India/UK/AU)** and **Left-Hand Drive (US/EU)**, **3 vehicle profiles** (Hatchback, Sedan, SUV), **automated closed-loop 1×/2× demos**, and **Exam Mode**.
 

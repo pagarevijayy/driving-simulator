@@ -6,7 +6,7 @@ Build an India-first browser-based 3D driving and parking simulator with an RHD 
 
 ## Repository State & Hosting
 
-- **Live Hosting:** Deployed on **Vercel** (`driving-simulator`) at `https://driving.technologypro.in` and `https://driving-simulator-ivory.vercel.app`.
+- **Live Hosting:** Deployed on **Vercel** (`driving-simulator`) at `https://driving.vijaypagare.in` (301 redirect from `https://driving.technologypro.in`) and `https://driving-simulator-ivory.vercel.app`.
 - **GitHub:** `https://github.com/pagarevijayy/driving-simulator` (`main` branch).
 - **Recent Updates:** Upgraded cockpit to 2026 standards (continuous A-pillars/roof header, recessed aerodynamic ORVMs, wraparound dash with ambient LED & dual high-DPI screens, center console, flat-bottom wheel), upgraded exterior environment with procedural CanvasTextures + distant skyline/hills/clouds + sculpted parked cars, added progressive slow-speed steering + `F` Steering Hold mode + `,`/`.` & `Shift+A/D` (`‹0.1` / `0.1›`) exact `0.1`-turn holding (`steeringInputForTurns`), made all 5 PiP mirrors/cameras and the coaching/steps instruction panels draggable (`pp_hud_layout_v1`), added 1-click hide/show coaching banner (`G` / `✕` / `💬 Guide`) without Exam mode, swapped pedals to real-car Brake-left / Throttle-right order, wired `history.pushState`/`popstate` for browser Back & `← Home` navigation + `?drill=<id>` deep-links, expanded landing page with spacious hero + 10-drill launcher + FAQ, and added `robots.txt`, `sitemap.xml`, `llms.txt`, and `FAQPage` JSON-LD.
 
